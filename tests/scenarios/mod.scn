@@ -1,0 +1,164 @@
+# The mod matrix (ENV, third page): the slots, what they do to the sound, and where they are kept
+# par86-88: slot 1's source, destination, amount; 89-94: slots 2 and 3; 95-97: ALL's
+wait 200
+turn PRESET 5
+expect name Growly_Old_Sax
+tap ENV
+tap ENV
+tap ENV
+expect title Mod
+expect knob1 SLOT
+expect knob2 SOURCE
+expect knob3 DEST
+expect knob4 AMOUNT
+expect val1 1
+expect val2 OFF
+expect val4 0
+expect edited 0
+expect stale 0
+shot mod-off.png
+# CC1 to BR. LEV., +1.0 at full: an octave up (LEV RNG 10 octaves), nothing with no bite
+midi B0 02 64
+midi 90 51 64
+wait 200
+turn K2 1
+expect val2 CC1
+expect val3 BR._LEV.
+spin K4 10
+expect val4 +1.0
+expect edited 1
+wait 1500
+expect cutoff >480
+expect cutoff <540
+midi B0 01 7F
+wait 200
+expect cutoff >960
+expect cutoff <1070
+expect stale 0
+shot mod-bite.png
+midi B0 01 40
+wait 200
+expect cutoff >690
+expect cutoff <750
+# pitch bend goes to the TM pad alone
+midi E0 00 60
+wait 100
+expect cutoff >690
+expect cutoff <750
+midi E0 00 40
+midi B0 01 00
+wait 200
+expect cutoff >480
+expect cutoff <540
+# off again: the knob's own value
+midi B0 01 7F
+wait 100
+turn K2 -1
+expect val2 OFF
+wait 50
+expect cutoff >480
+expect cutoff <540
+midi B0 01 00
+# ALL: CC1 to pitch, in semitones; kept from preset to preset
+turn K1 3
+expect val1 ALL
+turn K2 1
+turn K3 4
+expect val3 PITCH
+spin K4 10
+expect val4 +2.0_st
+midi B0 01 7F
+wait 200
+expect pitch >8290
+expect pitch <8310
+expect stale 0
+shot mod-pitch.png
+turn PRESET -3
+expect preset 3
+expect par95 1
+expect par96 4
+expect par97 10
+expect par86 0
+expect edited 0
+expect pitch >8290
+expect pitch <8310
+turn K2 -1
+wait 100
+expect pitch >8090
+expect pitch <8110
+midi B0 01 00
+# NOTE: octaves from C4, up and down; breath
+turn K1 -2
+expect val1 2
+turn K2 3
+expect val2 NOTE
+turn K3 5
+expect val3 VOL.
+turn K3 -5
+spin K4 5
+expect val4 +0.5
+wait 200
+shot mod-note.png
+turn K2 -1
+expect val2 BREATH
+turn K3 9
+expect val3 REV_MIX
+spin K4 15
+expect val4 +10_dB
+wait 100
+expect stale 0
+shot mod-breath.png
+turn K2 -3
+expect val2 OFF
+midi 80 51 40
+midi B0 02 00
+# slots are kept with a preset, in its code, and after a restart; an older code or project has them off
+turn PRESET 3
+turn K1 -4
+expect val1 1
+turn K2 1
+turn K3 8
+expect val3 DLY_MIX
+spin K4 -7
+expect val4 -3.5_dB
+code
+tap SAVE
+wait 100
+tap SAVE
+wait 300
+expect preset 65
+expect edited 0
+turn PRESET -1
+expect par86 0
+import
+expect par86 1
+expect par87 8
+expect par88 -7
+expect msg0 IMPORTED
+tap GLO
+tap GLO
+tap GLO
+wait 1500
+expect title Share
+expect stale 0
+shot mod-share.png
+import EVI1AUJQAVVWTADGB4ZEBEIVKQGA22NUZC73GQAG6BJLMQAKNRDU2EJ4BIZDFSMRUFFFUAMQAO57
+expect par86 0
+expect par88 0
+turn PRESET 40
+expect preset 65
+expect par86 1
+wait 5000
+reboot
+wait 200
+expect preset 65
+expect par86 1
+expect par88 -7
+expect edited 0
+oldproject 9
+playing 9 5
+reboot
+wait 200
+expect preset 6
+expect par86 0
+expect par97 0

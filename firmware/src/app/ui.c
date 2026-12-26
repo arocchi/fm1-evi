@@ -38,23 +38,25 @@
 #include "../wind/wind_fx.h"
 #include "qr.inc"
 
-enum { V_SYNTH, V_VOL, V_WAVE, V_PITCH, V_TOUCH, V_MODEL1, V_MODEL2, V_MODEL3, V_MODEL4, V_MODEL5, V_MODEL6, V_BREATH, V_SETUP,
+enum { V_SYNTH, V_VOL, V_WAVE, V_PITCH, V_TOUCH, V_MOD, V_MODEL1, V_MODEL2, V_MODEL3, V_MODEL4, V_MODEL5, V_MODEL6, V_BREATH, V_SETUP,
        V_SHARE,
        V_FX, V_FXDELAY, V_FXREV, V_FXREV2, V_FXREV3, NVIEWS };
-static const char *const VIEW_NAME[NVIEWS] = {"Synth", "Volume", "Wave", "Pitch", "Touch", "Model", "Model", "Model",
+static const char *const VIEW_NAME[NVIEWS] = {"Synth", "Volume", "Wave", "Pitch", "Touch", "Mod", "Model", "Model", "Model",
                                               "Model", "Model", "Model", "Breath", "Setup", "Share",
                                               "FX", "Delay", "Reverb", "Reverb", "Reverb"};
-static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_HOME, B_HOME, B_ENV, B_ENV, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL,
+static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_HOME, B_HOME, B_ENV, B_ENV, B_ENV, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL,
                                          B_GLO, B_GLO, B_GLO,
                                          B_FX, B_FX, B_FX, B_FX, B_FX};
 #define K_NONE 255                     /* a knob with nothing on it */
 #define K_WAVE 254                     /* the waveform, through switches 2-4 */
+#define K_SLOT 253                     /* Mod: which slot the other three knobs set */
 static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {P_BRLEV, P_RES, P_SED, K_WAVE},
     {P_BRLEV, P_RES, P_SED, P_VOL},                    /* (the first three as on Synth) VOL. is weighed against them */
     {P_BRLEV, P_RES, P_SED, P_VOL},                    /* Wave: the same four, over what they do to it */
     {P_TUNE, P_FINE, P_SCALE, P_PORT},
     {P_SW_TM, P_TMSENS, P_TMRET, EVI_CAL_TMRANGE},
+    {K_SLOT, P_M1SRC, P_M1DST, P_M1AMT},               /* (slot 1's: knob_of adds the slot's place) */
     {EVI_CAL_KF, EVI_CAL_FMIN, EVI_CAL_FSVCA, EVI_CAL_VCALAW},
     {EVI_CAL_REST, EVI_CAL_LEVOCT, EVI_CAL_DRIVE, EVI_CAL_ASYM},
     {EVI_CAL_RESMAX, EVI_CAL_RESCOMP, EVI_CAL_RECT, EVI_CAL_TMPW},
@@ -116,9 +118,15 @@ static struct {
     uint8_t imported;                  /* the sound came as a code, the words with it (word[]), not saved yet */
     uint32_t midi_seen;
     uint8_t key_note[NKEYS];
+    uint8_t slot;                      /* the Mod page's: 0..2, or 3: ALL */
 } ui;
+static const char *const SLOT_NAME[WA_NMOD] = {"1", "2", "3", "ALL"};
 
-static int knob_of(int i) { return VIEW_KNOB[ui.view][i]; }
+static int knob_of(int i)
+{
+    int k = VIEW_KNOB[ui.view][i];
+    return ui.view == V_MOD && k != K_SLOT ? k + 3 * ui.slot : k;
+}
 
 static void say(const char *a, const char *b)
 {
@@ -236,10 +244,15 @@ static void turn(int role, int k, int32_t e)
         wave_step(e);
         return;
     }
+    if (k == K_SLOT) {
+        int s = ui.slot + (e > 0 ? 1 : -1);
+        ui.slot = (uint8_t)(s < 0 ? 0 : s >= WA_NMOD ? WA_NMOD - 1 : s);
+        return;
+    }
     p = wa_param_info(k);
     if (k == P_DLMODE)                 /* the delay's lever: TAPE up, CLEAN down */
         knob_set(k, e > 0 ? WA_DL_TAPE : WA_DL_CLEAN);
-    else if (k == EVI_CAL_DBLWAVE)     /* one detent a step */
+    else if (k == EVI_CAL_DBLWAVE || (k >= P_M1SRC && k <= P_MAAMT && (k - P_M1SRC) % 3 != 2))   /* one detent a step */
         knob_set(k, proj.par[k] + (e > 0 ? 1 : -1));
     else if (p->lo == 0 && p->hi == 1) /* a switch: a turn up puts it up, down down */
         knob_set(k, e > 0 ? 1 : 0);
@@ -884,13 +897,15 @@ static void draw_header(void)
 }
 
 /* ------------------------------------------------------------- the knobs --- */
-enum { KD_DIAL, KD_TOGGLE, KD_TRIM, KD_WAVE, KD_PAIR, KD_SOURCE, KD_GAUGE, KD_BIG, KD_STEP, KD_NONE };
+enum { KD_DIAL, KD_TOGGLE, KD_TRIM, KD_WAVE, KD_PAIR, KD_SOURCE, KD_GAUGE, KD_BIG, KD_STEP, KD_LIST, KD_AMOUNT, KD_NONE };
 static int knob_kind(int k)
 {
     if (k == K_NONE)
         return KD_NONE;
     if (k == K_WAVE)
         return KD_WAVE;
+    if (ui.view == V_MOD)
+        return k == K_SLOT || (k - P_M1SRC) % 3 != 2 ? KD_LIST : KD_AMOUNT;
     if (ui.view >= V_MODEL1 && ui.view <= V_MODEL6)
         return KD_GAUGE;
     if (k == P_BSRC)
@@ -955,6 +970,9 @@ static void wave_places(int32_t cx, int w, uint32_t fade)
     }
 }
 
+/* Mod: a destination or an amount whose slot is off */
+static int mod_off(int k) { return k >= P_M1SRC && k <= P_MAAMT && (k - P_M1SRC) % 3 && !proj.par[k - (k - P_M1SRC) % 3]; }
+
 static void draw_knob(int i, int hot)
 {
     int k = knob_of(i), kind = knob_kind(k);
@@ -963,8 +981,8 @@ static void draw_knob(int i, int hot)
     const char *label;
     if (kind == KD_NONE)
         return;
-    label = k == K_WAVE ? "WAVE" : wa_param_name(k);
-    if (k != K_WAVE)
+    label = k == K_WAVE ? "WAVE" : k == K_SLOT ? "SLOT" : wa_param_name(k);
+    if (k != K_WAVE && k != K_SLOT)
         wa_param_text(k, proj.par[k], t);
     switch (kind) {
     case KD_WAVE: {                                 /* a selector: four marks, the waveforms in a row under it */
@@ -1085,6 +1103,26 @@ static void draw_knob(int i, int hot)
         }
         return;
     }
+    case KD_LIST: {                                 /* Mod: one of a list, with the one before and after it */
+        int at = k == K_SLOT ? ui.slot : proj.par[k], n = k == K_SLOT ? WA_NMOD : wa_param_info(k)->hi + 1, off = mod_off(k), j;
+        text_c(cx, 2, &FONT_XS, label, K_TEXT);
+        cv_round(cx - 28, 37, 56, 20, 3, hot ? K_HOTCHIP : K_CHIP);
+        for (j = -1; j <= 1; j++) {
+            if (at + j < 0 || at + j >= n)
+                continue;
+            if (k == K_SLOT)
+                s_cpy(t, SLOT_NAME[at + j]);
+            else
+                wa_param_text(k, at + j, t);
+            text_c(cx, 40 + 20 * j, &FONT_XS, t, j || off ? K_DIM : hot ? K_HOT : K_TEXT);
+        }
+        return;
+    }
+    case KD_AMOUNT:                                 /* Mod: nothing at 12 o'clock */
+        text_c(cx, 2, &FONT_XS, label, K_TEXT);
+        dial_f((float)cx, 37.0f, knob_pos(k), mod_off(k) ? 90u : 256u);
+        chip(cx, 73, t, hot);
+        return;
     case KD_BIG: {                                  /* setup: the value large */
         static const char *const SUB[4] = {"", "BUTTON", "CHANNEL", "USB: OFF"};
         text_c(cx, 4, &FONT_XS, label, K_MID);
@@ -1150,7 +1188,7 @@ static void draw_knobs(void)
         ui.touch_until = 0u;
     for (i = 0; i < 4; i++) {
         int k = knob_of((int)i);
-        h = hash(h, k == K_NONE ? 0xFFFFu : k == K_WAVE ? 0xEEEE0000u | (uint32_t)wave_now()
+        h = hash(h, k == K_NONE ? 0xFFFFu : k == K_WAVE ? 0xEEEE0000u | (uint32_t)wave_now() : k == K_SLOT ? 0xDDDD0000u | ui.slot
                                                          : (uint32_t)(uint16_t)proj.par[k] | (uint32_t)k << 16);
         if (knob_kind(k) == KD_SOURCE)
             h = hash(h, (uint32_t)breath_fresh());
@@ -1865,12 +1903,63 @@ static void low_vol(void)
     algo_line();
 }
 
+/* ENV, Mod: the slots, each with its destination's range: the tick is the knob, the dark part how far it goes at the
+ * source's full, the dot and the number where it is now (every slot counted) */
+static void low_mod(void)
+{
+    int i;
+    cv_rect(6, 0, 228, 1, K_RULE);
+    cv_rect(6, 86, 228, 1, K_RULE);
+    for (i = 0; i < WA_NMOD; i++) {
+        const int16_t *m = &proj.par[P_M1SRC + 3 * i];
+        int32_t y = 4 + 20 * i;
+        int d = m[1], pitch = d == WA_MD_PITCH;
+        const wa_param_t *p = wa_param_info(WA_MOD_PAR[d]);
+        float lo = pitch ? -100.0f * WA_MOD_PITCH_ST : (float)p->lo, hi = pitch ? -lo : (float)p->hi;
+        float rest = pitch ? 0.0f : (float)proj.par[WA_MOD_PAR[d]], now = wa_state.mod[d], k = 58.0f / (hi - lo), full, a, b;
+        char t[16];
+        if (i == ui.slot)
+            cv_round(6, y, 228, 19, 3, RGB(38, 39, 42));
+        cv_text(10, y + 3, &FONT_XS, SLOT_NAME[i], i == ui.slot ? K_HOT : K_MID);
+        cv_text(34, y + 3, &FONT_XS, WA_MOD_SRC[m[0]], m[0] ? K_TEXT : K_DIM);
+        if (!m[0])
+            continue;
+        cv_text(78, y + 3, &FONT_XS, WA_MOD_DST[d], K_TEXT);
+        cv_round(130, y + 8, 58, 3, 1, RGB(70, 71, 75));
+        full = fm_clampf(rest + (float)m[2] * (hi - lo) * (pitch ? 0.005f : 0.01f), lo, hi);
+        if (m[0] != WA_MS_NOTE) {                   /* (the note has no full) */
+            a = full < rest ? full : rest, b = full < rest ? rest : full;
+            cv_rect(130 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, RGB(138, 74, 34));
+        }
+        a = fm_clampf(now, lo, hi);
+        b = a < rest ? rest : a, a = a < rest ? a : rest;
+        cv_rect(130 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, K_HOT);
+        cv_rect(130 + (int32_t)((rest - lo) * k), y + 5, 1, 9, K_TEXT);
+        disc(130.5f + (fm_clampf(now, lo, hi) - lo) * k, (float)y + 9.5f, 2.8f, K_HOT, 256u);
+        if (d == WA_MD_DLMIX || d == WA_MD_RVMIX) {
+            mix_db((int)(now + 0.5f), t);
+        } else if (pitch) {
+            int32_t c = (int32_t)(fm_fabsf(now) * 10.0f + 0.5f);
+            t[0] = now < 0.0f ? '-' : '+';
+            itoa_u((uint32_t)(c / 10), t + (c != 0));
+            if (c) {
+                char *e = t + s_len(t);
+                *e++ = '.', *e++ = (char)('0' + c % 10);
+                s_cpy(e, " st");
+            }
+        } else {
+            wa_param_text(WA_MOD_PAR[d], (int)(now + 0.5f), t);
+        }
+        text_r(231, y + 3, &FONT_XS, t, K_TEXT);
+    }
+}
+
 static void draw_low(void)
 {
     uint32_t h = hash(strip_hash(hash(2166136261u, ui.view)), (uint32_t)(uint8_t)ui.touched);
     int k;
     for (k = 0; k < 4; k++)
-        h = hash(h, knob_of(k) == K_WAVE ? (uint32_t)wave_now() : knob_of(k) == K_NONE ? 0u : (uint32_t)proj.par[knob_of(k)]);
+        h = hash(h, knob_of(k) == K_WAVE ? (uint32_t)wave_now() : knob_of(k) == K_NONE ? 0u : knob_of(k) == K_SLOT ? ui.slot : (uint32_t)proj.par[knob_of(k)]);
     switch (ui.view) {
     case V_SYNTH: h = hash(h, (uint32_t)proj.par[P_SW_TM]); break;
     case V_WAVE:
@@ -1883,6 +1972,12 @@ static void draw_low(void)
         h = hashf(hashf(h, level_db(vu.now), 3.5f), level_db(vu.peak), 3.5f);
         break;
     case V_PITCH: h = hash(hash(h, (uint32_t)wa_state.port), (uint32_t)(proj.par[P_PORTON])); break;
+    case V_MOD:
+        for (k = P_M1SRC; k <= P_MAAMT; k++)
+            h = hash(h, (uint32_t)proj.par[k]);
+        for (k = 0; k < WA_MD_N; k++)
+            h = hashf(hash(h, (uint32_t)proj.par[WA_MOD_PAR[k]]), wa_state.mod[k], 10.0f);
+        break;
     case V_TOUCH: h = hashf(hashf(h, wa_state.bend, 60.0f), wa_state.duty, 100.0f); break;
     case V_BREATH: h = hashf(h, wa_state.breath_in, 213.0f); break;
     case V_SETUP: h = hash(h, wa_midi_n + (plat_midi_missed() << 16)); break;
@@ -1903,6 +1998,7 @@ static void draw_low(void)
     case V_WAVE: low_wave(); break;
     case V_PITCH: low_pitch(); break;
     case V_TOUCH: low_touch(); break;
+    case V_MOD: low_mod(); break;
     case V_BREATH: low_breath(); break;
     case V_SETUP: low_setup(); break;
     case V_FX: low_fx(); break;
@@ -2210,19 +2306,20 @@ static void save_page(int32_t o)
 }
 
 /* the sound being played as a preset code: to photograph, or to copy by eye */
-static char share_t[SHARE_LEN + 1];
+static char share_t[SHARE_LEN + 1];                /* 76 letters, or 88 with a mod slot in use */
 static void share_page(int32_t o, const uint8_t *q)
 {
     int32_t i, j;
-    char t[20];
+    char t[24];
+    int32_t w = s_len(share_t) / 4;
     cv_rect(42, 28 + o, 156, 156, 0xFFFFu);
     for (i = 0; i < QR_N; i++)
         for (j = 0; j < QR_N; j++)
             if (q[i * QR_N + j] & 1u)
                 cv_rect(54 + 4 * j, 40 + 4 * i + o, 4, 4, 0u);
     for (i = 0; i < 4; i++) {
-        memcpy(t, share_t + 19 * i, 19);
-        t[19] = 0;
+        memcpy(t, share_t + w * i, (uint32_t)w);
+        t[w] = 0;
         text_c(120, 187 + 13 * i + o, &FONT_XS, t, K_TEXT);
     }
 }

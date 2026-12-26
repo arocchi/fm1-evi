@@ -43,6 +43,11 @@ enum {
     P_DLTIME,                                          /* ms */
     P_DLFB, P_DLDUCK,                                  /* 0..100 */
     P_RVBRTH,                                          /* the reverb by breath: -100 more when soft .. 100 more when hard */
+    /* the mod matrix: three slots saved with each preset, and one for every preset (the rig's) */
+    P_M1SRC, P_M1DST, P_M1AMT,
+    P_M2SRC, P_M2DST, P_M2AMT,
+    P_M3SRC, P_M3DST, P_M3AMT,
+    P_MASRC, P_MADST, P_MAAMT,
     P_NPARAMS
 };
 #define P_NCAL (EVI_NPARAMS - EVI_CAL_KF)
@@ -58,6 +63,17 @@ const char *wa_param_name(int i);
 int wa_param_global(int i);            /* 1: the player's and the rig's, not the sound's (kept out of presets) */
 void wa_param_text(int i, int v, char *buf);   /* the value as the screen shows it (12 bytes) */
 float wa_param_value(int i, int v);    /* the value the voice gets */
+
+/* The mod matrix (the Mod page). Each slot adds amount x source to its destination's knob, and the sum is kept in
+ * the knob's range. A source is 0 at rest: CC1 and breath go to 1, the note counts octaves from C4 (below it, less
+ * than 0). An amount is in hundredths of the knob's range (pitch: fifths of a semitone), so up to all of it. */
+#define WA_NMOD 4
+enum { WA_MS_OFF, WA_MS_CC1, WA_MS_BREATH, WA_MS_NOTE, WA_MS_N };
+enum { WA_MD_BRLEV, WA_MD_RES, WA_MD_SED, WA_MD_DRIVE, WA_MD_PITCH, WA_MD_VOL, WA_MD_DBLDEPTH, WA_MD_DBLRATE,
+       WA_MD_DLMIX, WA_MD_RVMIX, WA_MD_N };
+extern const uint8_t WA_MOD_PAR[WA_MD_N];      /* the setting each destination moves (pitch: TUNE) */
+extern const char *const WA_MOD_SRC[WA_MS_N], *const WA_MOD_DST[WA_MD_N];
+#define WA_MOD_PITCH_ST 0.2f                   /* semitones a step of the amount */
 
 enum { WA_SPK_AUTO, WA_SPK_ON, WA_SPK_N };
 enum { WA_DL_TAPE, WA_DL_CLEAN, WA_DL_N };     /* the delay's two modes: wind_fx's Tape and Digital */
@@ -88,6 +104,7 @@ typedef struct {
     float voice;                       /* the voice's own: after VOL., before the effects and MASTER */
     int top;                           /* the note sounding (MIDI number), -1 none yet */
     int port;                          /* the portamento button, as the voice has it */
+    float mod[WA_MD_N];                /* each destination's value now, in its setting's units (pitch: semitones added) */
     uint32_t midi_seen;
     wc_mon_t mon;
 } wa_state_t;

@@ -3,6 +3,12 @@
 A release is a push to `main` whose `VERSION` has no tag yet. The workflow then builds it, tags it and publishes the
 GitHub Release with that version's section below. `0.0.x` never releases.
 
+## Unreleased
+
+- Mod matrix: CC1 (the bite sensor on some controllers), breath or the note can change 10 settings. Three slots per
+  preset, and one for every preset. Press ENV three times
+- Preset codes of sounds that use the mod matrix start with EVI3 and need this version. The others are still EVI2
+
 ## 0.9.0
 
 First public release.

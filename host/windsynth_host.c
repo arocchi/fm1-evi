@@ -433,12 +433,14 @@ static int expect(const char *what, const char *val)
             txt[0] = 0;
             if (k == K_WAVE)
                 s_cpy(txt, WAVE_SHORT[wave_now()]);
+            else if (k == K_SLOT)
+                s_cpy(txt, SLOT_NAME[ui.slot]);
             else if (k != K_NONE)
                 wa_param_text(k, proj.par[k], txt);
             s = k == K_NONE ? "-" : txt;
         } else {
             k = knob_of((atoi(what + 4) - 1) & 3);
-            s = k == K_NONE ? "-" : k == K_WAVE ? "WAVE" : wa_param_name(k);
+            s = k == K_NONE ? "-" : k == K_WAVE ? "WAVE" : k == K_SLOT ? "SLOT" : wa_param_name(k);
         }
         if (strcmp(s, want)) {
             printf("FAIL expect %s \"%s\", got \"%s\"\n", what, want, s);
@@ -792,8 +794,11 @@ int main(int argc, char **argv)
             bank_t *o = (bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(atoi(a) / BANK_N)];
             project_t *q = (project_t *)(void *)store[OBJ_PROJ];
             int16_t *par = o->p[atoi(a) % BANK_N].par;
+            int i;
             o->format = 6;
+            i = q->preset;                         /* (after that format's fewer values) */
             q->format = 7;
+            store[OBJ_PROJ][8 + 2 * PROJ_NPAR_OF(7u)] = (uint8_t)i;
             par[P_SW_DBL] = q->par[P_SW_DBL] = (int16_t)atoi(b);
             par[EVI_CAL_DBLDEPTH] = q->par[EVI_CAL_DBLDEPTH] = 729;
             par[EVI_CAL_DBLWAVE] = q->par[EVI_CAL_DBLWAVE] = 0;

@@ -1,0 +1,120 @@
+# The effects pages (FX, option B of the mockups): every page, its knobs and values, the delay's lever, the
+# reverb's type; the pages' pictures with the delay on
+wait 200
+tap FX
+expect title FX
+expect knob1 MIX
+expect val1 OFF
+expect knob2 TIME
+expect val2 350_ms
+expect knob3 MIX
+expect val3 51
+expect knob4 DECAY
+expect val4 2.5_s
+spin K1 85
+expect par81 85
+expect val1 85
+wait 60
+shot fx.png
+tap FX
+expect title Delay
+expect knob1 MODE
+expect val1 TAPE
+expect knob2 FEEDBACK
+expect val2 45
+expect knob3 DUCK
+expect val3 OFF
+expect knob4 TIME
+expect val4 350_ms
+spin K4 50
+expect val4 400_ms
+expect par82 400
+spin K4 -50
+expect par82 350
+turn K1 -1
+expect par80 1
+expect val1 CLEAN
+turn K1 1
+expect par80 0
+expect val1 TAPE
+spin K3 35
+expect val3 35
+wait 60
+shot fxdelay.png
+tap FX
+expect title Reverb
+expect knob1 TYPE
+expect val1 HALL
+expect knob2 TONE
+expect knob3 SIZE
+expect knob4 MOD
+expect val4 25
+turn K1 -5
+expect val1 CLOUD
+turn K1 1
+expect val1 HALL
+wait 60
+shot fxrev.png
+tap FX
+expect title Reverb
+expect knob1 PRE-DLY
+expect val1 20_ms
+expect knob2 LOW_END
+expect val2 0
+expect knob3 SHIMMER
+expect knob4 DECAY
+expect val4 2.5_s
+spin K4 6
+expect par73 50
+spin K4 -6
+expect par73 44
+wait 60
+shot fxrev2.png
+tap FX
+expect title Reverb
+expect knob1 BY_BREATH
+expect val1 0
+expect knob2 MIX
+expect val2 51
+spin K1 50
+expect par85 50
+expect val1 +50
+spin K1 -90
+expect val1 -40
+spin K1 40
+expect par85 0
+tap FX
+expect title FX
+tap FX
+tap FX
+expect title Reverb
+turn K1 3
+expect val1 SHIMMER
+tap FX
+expect title Reverb
+spin K2 20
+expect val2 +20
+wait 60
+shot fxrev2_shim.png
+tap FX
+expect title Reverb
+tap FX
+expect title FX
+# Shimmer Horn (P12): the square, more reverb the harder it is blown; the page follows the breath
+# the effects are the sound's: a preset saved with them brings them back
+expect par81 85
+turn PRESET 11
+wait 1500
+expect par85 50
+expect par71 4
+tap FX
+tap FX
+tap FX
+tap FX
+expect val1 +50
+midi 90 3E 64
+midi B0 02 50
+wait 200
+shot fxrev3.png
+midi B0 02 00
+midi 80 3E 00

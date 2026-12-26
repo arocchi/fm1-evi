@@ -10,13 +10,14 @@ static void fm1_delay_ms(uint32_t ms) { (void)ms; }
 #include "midi_uart.c"
 
 static int fails;
-static void feed(const uint8_t *b, uint32_t n)
+static uint32_t dma;                               /* where the DMA writes next */
+static void wire(const uint8_t *b, uint32_t n)     /* bytes the DMA leaves in the ring */
 {
-    uint32_t i, w = (um.rd + um.pend) & (UM_RING - 1u);
+    uint32_t i;
     for (i = 0; i < n; i++)
-        um_ring[(w + i) & (UM_RING - 1u)] = b[i];
-    uart_midi_take(n);
+        um_ring[dma++ & (UM_RING - 1u)] = b[i];
 }
+static void feed(const uint8_t *b, uint32_t n) { wire(b, n); uart_midi_take(n); }
 static void want(const char *what, const uint32_t *pk, uint32_t n)
 {
     uint32_t i, got = mi_w - mi_r;
@@ -36,6 +37,9 @@ static void want(const char *what, const uint32_t *pk, uint32_t n)
 
 int main(void)
 {
+    uint32_t i;
+    for (i = 0; i < UM_RING; i++)
+        um_ring[i] = UM_FREE;                      /* as uart_midi_init leaves it */
     {   /* a note on, then two more by running status, a clock in the middle of one */
         static const uint8_t b[] = {0x91, 60, 100, 62, 0xF8, 90, 64, 0};
         static const uint32_t p[] = {PK(0x91, 60, 100), RT(0xF8), PK(0x91, 62, 90), PK(0x91, 64, 0)};
@@ -70,6 +74,42 @@ int main(void)
         memcpy(b + sizeof b - 3, "\xB0\x4A\x63", 3);
         feed(b, sizeof b);
         want("overrun: resync on the next status", p, 1);
+    }
+    {   /* the FM-1's fault: the count leaves out a byte. Each burst whole at once, however many go missing */
+        static const uint8_t on[] = {0x90, 57, 127, 0xB0, 2, 127}, off[] = {0xB0, 2, 0, 0x80, 57, 0};
+        static const uint32_t pon[] = {PK(0x90, 57, 127), PK(0xB0, 2, 127)}, poff[] = {PK(0xB0, 2, 0), PK(0x80, 57, 0)};
+        uint32_t before = um.missed;
+        for (i = 0; i < 30u; i++) {
+            wire(on, 6);
+            uart_midi_take(5);
+            want("a hard note, one byte not counted", pon, 2);
+            uart_midi_take(0);
+            wire(off, 6);
+            uart_midi_take(i & 1u ? 6 : 4);
+            want("its end, some not counted", poff, 2);
+            uart_midi_take(0);
+        }
+        i = um.missed - before == 30u + 30u;
+        printf("  %s the bytes not counted are known (%u)\n", i ? "ok  " : "FAIL", um.missed - before);
+        fails += !i;
+    }
+    {   /* a count of bytes that never came: nothing is made up */
+        static const uint8_t b[] = {0x90, 60, 100};
+        static const uint32_t p[] = {PK(0x90, 60, 100)};
+        uart_midi_take(3);
+        want("counted, not there", p, 0);
+        feed(b, 3);
+        want("then a note", p, 1);
+    }
+    {   /* a message split over two polls, and a stray FD from the line */
+        static const uint8_t b[] = {0x90, 60, 0xFD, 100};
+        static const uint32_t p[] = {PK(0x90, 60, 100)};
+        feed(b, 2);
+        want("half a message", p, 0);
+        feed(b + 2, 1);
+        want("a stray FD", p, 0);
+        feed(b + 3, 1);
+        want("the rest", p, 1);
     }
     printf(fails ? "trs: %d FAILED\n" : "trs: ok\n", fails);
     return fails != 0;

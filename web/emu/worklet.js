@@ -60,7 +60,28 @@ class Windsynth extends AudioWorkletProcessor {
       this.ex.web_midi(m.st, m.d1 | 0, m.d2 | 0);
     } else if (m.type === "master") {
       this.ex.web_master(m.value | 0);
+    } else if (m.type === "code") {                  // the sound being played, as a preset code
+      this.ex.web_code();
+      this.port.postMessage({ type: "code", text: this.text() });
+    } else if (m.type === "import") {
+      const p = this.ex.web_text(), n = Math.min(m.text.length, this.ex.web_text_max());
+      const b = new Uint8Array(this.mem.buffer);
+      for (let i = 0; i < n; i++) b[p + i] = m.text.charCodeAt(i) & 127;
+      b[p + n] = 0;
+      this.port.postMessage({ type: "imported", ok: this.ex.web_import() === 0 });
+    } else if (m.type === "settings") {              // for the page's MIDI recorder
+      const p = this.ex.web_settings(), b = new Uint8Array(this.mem.buffer);   // (no TextDecoder in a worklet)
+      let text = "";
+      for (let e = p; b[e]; e++) text += String.fromCharCode(b[e]);
+      this.port.postMessage({ type: "settings", text });
     }
+  }
+
+  text() {
+    const b = new Uint8Array(this.mem.buffer);
+    let t = "";
+    for (let e = this.ex.web_text(); b[e]; e++) t += String.fromCharCode(b[e]);
+    return t;
   }
 
   publish() {

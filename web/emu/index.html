@@ -1,4 +1,5 @@
-<title>Windsynth</title>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<title>EVI for FM-1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
@@ -85,16 +86,19 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
 .install summary { cursor: pointer; color: var(--muted); }
 .install pre { max-height: 12rem; overflow: auto; font: .8rem ui-monospace, Menlo, monospace; color: var(--muted); background: var(--ground);
                padding: .5rem; border-radius: 8px; white-space: pre-wrap; }
+.code { margin: 1rem 0 0; padding: .9rem 1.1rem 1rem; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; display: grid; gap: .6rem; }
+.code label { font-weight: 700; }
+.code textarea { font: 1rem/1.4 ui-monospace, monospace; width: 100%; box-sizing: border-box; padding: .5rem .6rem; color: var(--ink); background: var(--ground);
+  border: 1px solid var(--rule); border-radius: 8px; resize: vertical; }
+.code button { font: 600 1rem/1.2 "Barlow Semi Condensed", "Barlow", sans-serif; min-height: 44px; padding: .4rem 1rem; color: var(--ink);
+  background: var(--ground); border: 1px solid var(--rule); border-radius: 8px; cursor: pointer; }
+.code p { margin: 0; color: var(--muted); }
 </style>
 <main>
 <header>
-  <h1>Windsynth</h1>
-  <p>a synth for MIDI wind controllers on the M-VAVE FM-1, with Plaits voices, running in the browser from the same code</p>
-  <p class="state" id="tested"><b>Tested on real FM-1 hardware</b> for playability, performance and stability. Still to
-    come: better presets, more testing of each synth engine, and improvements to the effects.</p>
-  <p class="state" id="unreleased">The firmware for the FM-1 itself installs from
-    <a href="https://jcroft.github.io/fm1-windsynth/#install">the online page</a>, or from a package file (below).</p>
-  <p class="state">Free software (GPL-3.0-only): <a href="https://github.com/jcroft/fm1-windsynth">the source on GitHub</a>.</p>
+  <h1>EVI for FM-1</h1>
+  <p>Firmware for the M-VAVE FM-1, based on the Steiner-Crumar EVI. This is the browser version.</p>
+  <p class="state"><a href="https://arocchi.github.io/fm1-evi/">Project page and installer</a>. Built on <a href="https://github.com/jcroft/fm1-windsynth">FM-1 Windsynth</a>. License: GPL-3.0.</p>
 </header>
 
 <p class="turn">Turn your phone sideways for bigger controls.</p>
@@ -107,8 +111,9 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
 <div class="bar">
   <span id="status">Off. Sound starts when you switch it on.</span>
   <span class="cpu" id="cpu"></span>
-  <button id="midi" type="button" title="Play it from your windsynth or any MIDI controller (Chrome or Edge)">Connect MIDI</button>
+  <button id="midi" type="button" title="Play it from your wind controller or any MIDI controller (Chrome or Edge)">Connect MIDI</button>
   <select id="midiIn" aria-label="MIDI input" hidden></select>
+  <button id="rec" type="button" hidden title="Record what your controller sends, with the current settings, as a MIDI file">Record MIDI</button>
   <span class="midi" id="midistat"></span>
   <button id="reset" type="button" title="Forget your sound and settings, and start again from the factory settings">Factory reset</button>
 </div>
@@ -117,82 +122,41 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
   <div>Note <span class="v" id="mNote">&ndash;</span></div>
   <div>MIDI <span><span class="dot" id="mMidi"></span> <span class="v" id="mMidiN">0</span></span></div>
   <div>Breath <span class="m"><i id="mBreath"></i></span></div>
-  <div>Bite <span class="m c"><i id="mBend"></i></span></div>
+  <div>TM <span class="m c"><i id="mBend"></i></span></div>
   <div>Cutoff <span class="m"><i id="mCutoff"></i></span></div>
-  <div>Reso <span class="m"><i id="mRes"></i></span></div>
-  <div>Amp <span class="m"><i id="mAmp"></i></span></div>
+  <div>Duty <span class="m"><i id="mRes"></i></span></div>
+  <div>VCA <span class="m"><i id="mAmp"></i></span></div>
   <div>Output <span class="m"><i id="mLevel"></i></span></div>
 </div>
 <p class="hint" id="mHint" hidden></p>
 
-<section class="install" id="install" aria-labelledby="install-h">
-  <h2 id="install-h">Install on your FM-1</h2>
-  <p id="instNone">No release package beside this page: install from
-    <a href="https://jcroft.github.io/fm1-windsynth/#install">the online page</a>, or choose a package file below.</p>
-  <details id="instBody">
-  <summary id="instTest">Have a test build? Install it</summary>
-  <p class="warn"><b>Beta.</b> Custom firmware is installed at your own risk. Before you start, download M-VAVE's
-    stock firmware so you can always go back (below): FM-1 V15 from <a href="https://web.archive.org/web/20261009203224id_/https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/firmware/FM-1.fwsc" target="_blank" rel="noopener">the Internet Archive</a>
-    (M-VAVE no longer offers it), and V16 ("PC Firmware" at <a href="https://www.m-vave.com/download" target="_blank" rel="noopener">m-vave.com/download</a>).</p>
-  <ol>
-    <li>Connect the FM-1 to this computer with a USB data cable, directly (no hub, probe or Transporter). Close other apps that use MIDI.</li>
-    <li>Use Chrome or Edge, and allow MIDI (with SysEx) when the browser asks.</li>
-    <li>Press Install. Don't unplug or close this page while it writes (about a minute). The FM-1 restarts into Windsynth and shows its version.</li>
-  </ol>
-  <div class="row">
-    <button id="instLatest" type="button" disabled>Install Windsynth</button>
-    <span class="what" id="instWhat">No package here: choose a file below.</span>
-  </div>
-  <div class="row">
-    <label for="instFile">Or a firmware file (<code>.fwsc</code>), from a release or a test build:</label>
-    <input type="file" id="instFile" accept=".fwsc">
-    <button id="instFileGo" type="button" class="quiet" disabled>Install this file</button>
-  </div>
-  <progress id="instBar" max="100" value="0" aria-label="Install progress"></progress>
-  <p class="status" id="instStatus" role="status" aria-live="polite"></p>
-  <details>
-    <summary><h3>Back to the stock firmware</h3></summary>
-    <p>This writes M-VAVE's own FM-1 V15 back, from Windsynth (or its safe mode, or any Felucca-family firmware) over the
-      same USB cable. Choose the V15 file (<a href="https://web.archive.org/web/20261009203224id_/https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/firmware/FM-1.fwsc" target="_blank" rel="noopener">from the Internet Archive</a>): it is checked (SHA-256) before anything is written.
-      It is for FM-1s that came with V15. One that came with V16 (most newer units, with the UC25HQ80 flash) needs the
-      rescue tool below with the V16 file, because each version brings its own bootloader and this page writes only V15.
-      If the FM-1 doesn't start at all, it comes up in safe mode after two tries, where this still works; past that,
-      the rescue tool in Windsynth's source (<a href="https://github.com/jcroft/fm1-windsynth/blob/main/tools/fm1_rescue.py"><code>tools/fm1_rescue.py</code></a>) restores V15 or V16 from a Mac or Linux.</p>
-    <div class="row">
-      <input type="file" id="stockFile" accept=".fwsc" aria-label="M-VAVE's FM-1 V15 file">
-      <button id="stockGo" type="button" class="quiet" disabled>Install the stock firmware</button>
-    </div>
-  </details>
-  <details>
-    <summary>Log</summary>
-    <pre id="instLog"></pre>
-  </details>
-  </details>
+
+
+<section class="code" aria-label="Preset code">
+  <label for="codeText">Preset code</label>
+  <textarea id="codeText" rows="2" spellcheck="false" autocomplete="off" placeholder="EVI2..." aria-describedby="codeSaid"></textarea>
+  <div><button id="codeIn" type="button">Play this code</button> <button id="codeOut" type="button">Copy the sound playing now</button></div>
+  <p id="codeSaid" aria-live="polite">This is the code shown on the FM-1's Share page (GLO, three times). To keep the preset, press SAVE.</p>
 </section>
 
 <section class="help">
   <div>
     <h2>Playing</h2>
     <ul>
-      <li>Connect MIDI and pick your windsynth (or <b>All inputs</b>). Notes play the voice; <b>breath</b> (CC2 by default, or aftertouch or another CC on the Setup page) opens the filter, and with a Mod slot set to Amp, the volume. Once breath has come in, a note with no breath is silent (the Breath page's Gate: Off turns that off).</li>
-      <li>The <b>bite</b> (pitch bend) bends ±2 semitones by default (Pitch page). <b>Glide</b> follows CC5 by default; another CC, or none, on the Setup page.</li>
-      <li>Last note wins: overlapping notes play legato, without a new attack, and letting one go returns to the one still held.</li>
-      <li>The FM-1's own keys play from F3, every key its printed note, at full breath. <b>OCT−</b> / <b>OCT+</b> shift them.</li>
-      <li><b>PRESETS</b> picks one of 64 presets: the first 18 are factory presets, named as you turn to them, and the rest start as the init sound. The header shows it, with a * once you change the sound. <b>SAVE</b> asks "SAVE TO P12": turn PRESETS for another slot, then SAVE again. A preset holds the sound; the breath curve and gate, Pitch 2 (CC depth, transpose, tune), the keys' octave and Setup stay as they are.</li>
+      <li>Press Connect MIDI and pick your wind controller. Breath is CC2. You can change it to another CC or to aftertouch in Setup (GLO, twice).</li>
+      <li>Pitch bend works as the TM pad of the original: it bends the pitch. With the TM switch up, it also changes the duty cycle of the square and rectangular waves.</li>
+      <li><b>PLAY</b> turns portamento on and off (or use CC65). PORT sets its time.</li>
+      <li>You can also play the FM-1's keys, at full breath. <b>OCT−</b> and <b>OCT+</b> change the octave.</li>
+      <li><b>SAVE</b>: pick a name with knobs 1–4 and a slot with <b>PRESETS</b>, then press SAVE again. Factory presets (P) can't be overwritten. Yours are U01 to U32.</li>
     </ul>
   </div>
   <div>
     <h2>Pages</h2>
     <ul>
-      <li><b>HOME</b> Filter: cutoff, resonance, slope, and Breath: how far breath opens the cutoff (+75 to start). Press again for the Engine page, named for the engine (<b>ALGORITHM</b> picks it: Classic, FM, 6-op, Formant, Waveshape, VA, PD (phase distortion) or Harmonic (additive)): its own three knobs, named for what they do (Classic has only Morph, its waveform; 6-op's first picks one of 96 DX7 patches), and Aux: from the engine's main output to its second output alone. Again for Noise: a noise layer under any engine, with level, type (low-pass to high-pass), freq (from the note) and reso.</li>
-      <li><b>ENV</b> Breath: curve, attack, release, gate.</li>
-      <li><b>LFO</b> LFO: shape (sine, triangle, saw, square, S&amp;H), rate (5 Hz by default), destination (the Mod slots', plus pitch, in cents) and amount (0 by default: off). Again for LFO 2: fade (how long it takes to come in) and sync (free, or each new phrase restarts it).</li>
-      <li><b>SEQ</b> Pitch: bend range, Glide (the glide time, 4 ms by default), glide always or legato only. The glide CC adds to Glide, never takes away: at 0 the glide is Glide itself. Again for Pitch 2: CC depth, how much the CC adds at full (400 ms by default, up to 2 s), transpose and tune.</li>
-      <li><b>SEL</b> Mod 1&ndash;4 (press again for the next): source (breath, bite, mod wheel, pressure, velocity), destination (cutoff, resonance, amp, morph, timbre: FM's index, noise: the noise layer's level, harmonics: on Formant, Waveshape, VA and Harmonic, aux: the Aux mix), amount. All four start off: breath to cutoff is the Filter page's Breath.</li>
-      <li><b>FX</b> Distortion: type (Overdrive, Distort, Fuzz, Fold, Crush), mix, drive, tone. Again for Modulation: type (Chorus, Ensemble, Flanger, Phaser), mix, rate, depth. Again for Delay: mode (Digital, Tape, Analog, Ping-pong), mix, time, feedback. Again for Reverb: type (Cloud, Hall, Plate, Room, Shimmer), mix, decay, tone. Again for Reverb 2: pre-delay, size, mod (on Shimmer: the shimmer's amount), low end. The sound goes through them in that order, and all start at mix 0 but the reverb, a touch of Cloud at 3.</li>
-      <li><b>GLO</b> Setup: the breath CC (CC2 by default, or aftertouch; if your controller sends its breath on another CC, the Breath row and this page name it), the glide CC (CC5 by default, or off), MIDI channel (Omni by default) and the <b>Theme</b>; the header shows the version. Again: Setup 2, the <b>Speaker</b> (on the FM-1, Auto silences the speaker while a computer records it over USB; nothing to hear here).</li>
-      <li><b>PLAY</b> Stage: the note, breath, bite, glide and output over twelve knobs in three rows (Filter, the engine, the effects' mixes). K1&ndash;K4 turn the lit row, the <b>SELECT</b> knob moves the row, and PLAY again goes back.</li>
-      <li><b>EDIT</b> and the <b>SELECT</b> knob step through every page; the four knobs set its four values. What you play is kept by itself. Hold <b>SAVE</b> for 1.5 s for the init sound (SAVE again to confirm).</li>
+      <li><b>HOME</b> BR. LEV., RES., S.E.D. and waveform. Press again for volume and live wave.</li>
+      <li><b>ENV</b> Tuning and portamento. Press again for the TM pad.</li>
+      <li><b>SEL</b> Advanced settings, like the filter drive and the DBL rate and depth.</li>
+      <li><b>GLO</b> Breath curve. Press again for the MIDI setup, and again to share the preset as a QR code.</li>
     </ul>
   </div>
   <div>
@@ -206,7 +170,7 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
   </div>
   <div>
     <h2>What this is</h2>
-    <p>The firmware's UI and instrument compiled to WebAssembly, running at the FM-1's rate: what you hear is what the FM-1 plays. The voice is Mutable Instruments' Plaits, unmodified. The strip under the panel shows what the instrument hears and does. Presets and settings are kept in this browser. The emulator is FoMni's, by way of X0X and FiMba.</p>
+    <p>This page runs the same code as the FM-1. Your presets and settings are saved in this browser.</p>
   </div>
 </section>
 </main>
@@ -220,7 +184,8 @@ const WHITE_K = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];
 const BLACK_K = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25];
 const BLACK_AFTER = [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14];
 const BODY = "#3a3d42", TRAY = "#26282c", KEY_W = "#d9dadc", KEY_B = "#c9cacd", KNOB = "#1f2124", BTNC = "#2e3135", LABEL = "#e8e8ea";
-const STORE_KEY = "windsynth-emu-store";
+const STORE_KEY = "evi-fm1-emu-store";
+const codeText = document.getElementById("codeText"), codeSaid = document.getElementById("codeSaid");
 
 const svg = document.getElementById("panel");
 function el(tag, attrs, parent = svg) {
@@ -307,11 +272,11 @@ function hit(c, cls) {
   c.hit = d;
 }
 // what each control does, on hover (the Pages list below says the same)
-const TIP = { FX: "Distortion, Modulation, Delay, Reverb, Reverb 2", SEL: "Mod 1 to 4: source, destination, amount", ENV: "Breath page: curve, attack, release, gate",
-  LFO: "LFO page: shape, rate, destination, amount; again: fade, sync", EDIT: "Every page in turn", GLO: "Setup page: breath CC, glide CC, MIDI channel, theme; again: the speaker",
-  HOME: "Filter page: cutoff, resonance, slope, breath; again: Engine, then Noise", SAVE: "Save the sound to a preset (hold: the init sound)", SEQ: "Pitch page: bend range, glide; again: CC depth, transpose, tune",
-  PLAY: "Stage: the controllers and twelve knobs in three rows (the SELECT knob moves the row); again: back",
-  "OCT-": "Octave down (the panel's keys)", "OCT+": "Octave up (the panel's keys)", SELECT: "Page", ALGORITHM: "Engine: Classic, FM, 6-op, Formant, Waveshape, VA, PD, Harmonic", PRESETS: "Preset (1 to 64)", MASTER: "Volume" };
+const TIP = { SEL: "Model 1 to 6: the model's unknowns", ENV: "Pitch: tune, fine, scale, port; again: the touch pad",
+  EDIT: "Every page in turn", GLO: "Setup: breath CC, portamento CC, MIDI channel, theme; again: the speaker",
+  HOME: "Synth: BR. LEV., RES., S.E.D., TUNE; again: the switches", SAVE: "Save the sound to a preset (hold: the init sound)",
+  PLAY: "The portamento button", "OCT-": "Octave down (the panel's keys)", "OCT+": "Octave up (the panel's keys)",
+  SELECT: "Page", ALGORITHM: "Waveform: sawtooth, square, rectangle, DBL", PRESETS: "Preset: the factory's, then yours", MASTER: "Volume" };
 for (const [n, c] of [...Object.entries(buttons), ...Object.entries(knobs)]) if (TIP[n]) c.g.setAttribute("aria-description", TIP[n]);
 for (const k of Object.values(knobs)) hit(k, "knob");
 for (const b of Object.values(buttons)) hit(b);
@@ -434,7 +399,7 @@ const KEYMAP = {};
 KEYMAP.Minus = { key: BLACK_K[10] };
 Object.assign(KEYMAP, { Escape: { btn: BTN.HOME }, KeyZ: { btn: BTN["OCT-"] }, KeyX: { btn: BTN["OCT+"] } });
 addEventListener("keydown", (e) => {
-  if (!node || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!node || e.target === codeText || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.code === "ArrowUp" || e.code === "ArrowDown") { turn(knobs.SELECT, e.code === "ArrowUp" ? 1 : -1); e.preventDefault(); return; }
   const m = KEYMAP[e.code];
   if (!m) return;
@@ -544,6 +509,12 @@ async function switchOn() {
           if (m.state) drawMonitor(m.state);
           if (m.load !== undefined) cpu.textContent = `The firmware uses ${m.load}% of this computer's time`;
           if (m.store) saveStore(m.store);
+        } else if (m.type === "imported") {
+          codeSaid.textContent = m.ok ? "Playing it. SAVE keeps it as a preset of yours." : "That isn't a whole preset code: 76 letters, starting with EVI.";
+        } else if (m.type === "code") {
+          codeText.value = m.text; codeText.select();
+          const done = () => { codeSaid.textContent = "Copied."; };
+          (navigator.clipboard ? navigator.clipboard.writeText(m.text) : Promise.reject()).then(done, () => { codeSaid.textContent = "Select the text and copy it."; });
         }
       };
     });
@@ -561,15 +532,82 @@ async function switchOn() {
 }
 document.getElementById("go").addEventListener("click", switchOn);
 
+// ---------------------------------------------------------------- preset codes
+document.getElementById("codeIn").addEventListener("click", () => {
+  if (!node) { codeSaid.textContent = "Switch it on first."; return; }
+  send({ type: "import", text: codeText.value });
+});
+document.getElementById("codeOut").addEventListener("click", () => {
+  if (!node) { codeSaid.textContent = "Switch it on first."; return; }
+  send({ type: "code" });
+});
+
 // ---------------------------------------------------------------- Web MIDI in
 const midiStat = document.getElementById("midistat"), midiIn = document.getElementById("midiIn");
-const MIDI_PICK = "windsynth-emu-midi-in";
+const MIDI_PICK = "evi-fm1-emu-midi-in";
 let midiAccess = null;
 function onMidi(e) {
   const d = e.data;
   if (!node || !d || !d.length || d[0] < 0x80 || d[0] >= 0xF0) return;   // channel messages only
   send({ type: "midi", st: d[0], d1: d[1] || 0, d2: d[2] || 0 });
+  if (rec) rec.events.push([e.timeStamp, d[0], d[1] || 0, d[2] || 0]);
 }
+
+// ---------------------------------------------------------------- MIDI recorder
+// What the controller sends, as it arrives, into a standard MIDI file (format 0, 1 ms ticks), with the
+// voice's settings at the start as a text event (evi_render takes them: id=value ...)
+const recBtn = document.getElementById("rec");
+let rec = null, recTimer = 0;
+function vlq(n) { const o = [n & 127]; while ((n >>= 7)) o.unshift(128 | (n & 127)); return o; }
+function smf(events, text) {
+  const t = [0, 0xFF, 0x51, 3, 0x0F, 0x42, 0x40];          // 1,000,000 us a quarter: 1 tick = 1 ms at 1000 ppq
+  const tb = new TextEncoder().encode(text);
+  t.push(0, 0xFF, 0x01, ...vlq(tb.length), ...tb);
+  let last = 0;
+  for (const [ms, st, d1, d2] of events) {
+    const tick = Math.max(last, Math.round(ms));
+    t.push(...vlq(tick - last), st, d1);
+    if ((st & 0xE0) !== 0xC0) t.push(d2);
+    last = tick;
+  }
+  t.push(0, 0xFF, 0x2F, 0);
+  const len = t.length, h = [0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x03, 0xE8, 0x4D, 0x54, 0x72, 0x6B,
+    len >>> 24, (len >>> 16) & 255, (len >>> 8) & 255, len & 255];
+  return new Uint8Array([...h, ...t]);
+}
+function settingsNow() {
+  return new Promise((ok) => {
+    const t = setTimeout(() => ok(""), 1000);
+    node.port.addEventListener("message", function f(e) {
+      if (e.data && e.data.type === "settings") { clearTimeout(t); node.port.removeEventListener("message", f); ok(e.data.text); }
+    });
+    node.port.start && node.port.start();
+    send({ type: "settings" });
+  });
+}
+recBtn.addEventListener("click", async () => {
+  if (!node) { midiStat.textContent = "Switch it on first."; return; }
+  if (!rec) {
+    rec = { start: performance.now(), events: [], settings: await settingsNow() };
+    recBtn.textContent = "Stop and save (0 s)";
+    recTimer = setInterval(() => { recBtn.textContent = `Stop and save (${Math.round((performance.now() - rec.start) / 1000)} s)`; }, 500);
+    return;
+  }
+  clearInterval(recTimer);
+  const r = rec;
+  rec = null;
+  recBtn.textContent = "Record MIDI";
+  const evs = r.events.map(([ts, ...m]) => [ts - r.start, ...m]).filter(([ms]) => ms >= 0);
+  const blob = new Blob([smf(evs, "EVI " + r.settings)], { type: "audio/midi" });
+  const a = document.createElement("a"), d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = `evi-take-${d.toISOString().slice(0, 19).replace(/[:T]/g, "-")}.mid`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  midiStat.textContent = `Saved ${evs.length} MIDI messages.`;
+});
 // the inputs in the picker; the one picked (or every one, for All inputs) plays. The pick is remembered
 // by name, so it holds when the device is unplugged and comes back.
 function listInputs() {
@@ -580,6 +618,7 @@ function listInputs() {
   if (want && !inputs.some((i) => i.name === want)) midiIn.add(new Option(`${want} (not connected)`, want));
   midiIn.value = want;
   midiIn.hidden = false;
+  recBtn.hidden = false;
   for (const i of inputs) i.onmidimessage = !want || i.name === want ? onMidi : null;
   midiStat.textContent = inputs.length ? "" : "No MIDI inputs found. Plug one in; it is picked up when it appears.";
 }
@@ -610,125 +649,4 @@ document.getElementById("reset").addEventListener("click", () => {
 });
 </script>
 
-<script type="module">
-/* the installer: Felucca's update protocol (web/fm1pkg.js, web/fm1ota.js, inlined at build time) over Web MIDI.
-   The latest release's package sits next to this page on GitHub Pages (firmware/latest.json, put there by CI). */
-/*FM1LIB*/
-const $ = (id) => document.getElementById(id);
-const STOCK_SHA256 = "db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a";   /* M-VAVE FM-1 V15 */
-const ERR = {
-  denied: "MIDI (SysEx) access was not allowed. Allow MIDI in the site settings (the address bar) and press Install again.",
-  notfound: "FM-1 not found. Check the USB cable (a data cable, not charge-only), close other apps that use MIDI, and press Install again.",
-  model: "The connected device is not an FM-1.",
-  lost: "The USB connection was lost. Replug it and press Install again: an install picks up where it stopped.",
-  stopped: "It stopped part-way. Replug the USB cable and press Install again: an install picks up where it stopped.",
-  noloader: "The FM-1 in update mode was not found. Replug the USB cable and press Install again (it stays in update mode until it is finished).",
-  noreturn: "The FM-1 did not come back. Power-cycle it.",
-  mismatch: "Written, but the FM-1 reports another version: ",
-  badreq: "The FM-1 asked for something the package doesn't have: is it the right file? ",
-};
-let latest = null, chosen = null, stock = null, writing = false;
-const status = (t) => { $("instStatus").textContent = t; };
-const log = (t) => { $("instLog").textContent += t + "\n"; };
-const sync = () => {
-  $("instLatest").disabled = writing || !latest || !navigator.requestMIDIAccess;
-  $("instFileGo").disabled = writing || !chosen || !navigator.requestMIDIAccess;
-  $("stockGo").disabled = writing || !stock || !navigator.requestMIDIAccess;
-};
-window.addEventListener("beforeunload", (e) => { if (writing) { e.preventDefault(); e.returnValue = "Writing to the FM-1. Don't close the page."; } });
 
-function readPackage(raw, what) {                      /* a .fwsc: its identity and the image the device reads */
-  const product = productOf(raw);
-  if (!/^FM-1_\d+$/.test(product)) throw new Error(`${what} is not an FM-1 firmware package`);
-  return { image: logicalImage(raw), product };
-}
-
-(async () => {
-  try {
-    const meta = await (await fetch("firmware/latest.json", { cache: "no-cache" })).json();
-    $("instNone").hidden = $("instTest").hidden = $("unreleased").hidden = true;   // released: the installer, open
-    $("instBody").open = true;
-    if (!navigator.requestMIDIAccess) {
-      $("instWhat").textContent = "";
-      status("Installing needs Web MIDI: open this page in Chrome or Edge.");
-      return;
-    }
-    const raw = new Uint8Array(await (await fetch("firmware/" + meta.file, { cache: "no-cache" })).arrayBuffer());
-    latest = { ...readPackage(raw, meta.file), version: meta.version };
-    if (latest.product !== meta.product) throw new Error("the package's identity is not the release's");
-    $("instLatest").textContent = `Install Windsynth ${meta.version}`;
-    $("instWhat").textContent = `the latest release (${meta.product})`;
-  } catch (e) {
-    $("instWhat").textContent = $("instNone").hidden ? "The release package didn't load: choose a file below."
-                                                     : "No package here: choose a file below.";
-    if (!navigator.requestMIDIAccess) { $("instWhat").textContent = ""; status("Installing needs Web MIDI: open this page in Chrome or Edge."); return; }
-  }
-  sync();
-})();
-
-$("instFile").addEventListener("change", async (e) => {
-  chosen = null;
-  const f = e.target.files && e.target.files[0];
-  if (f) {
-    try {
-      chosen = readPackage(new Uint8Array(await f.arrayBuffer()), f.name);
-      status(`${f.name}: ${chosen.product}. Press Install this file.`);
-    } catch (err) { status(err.message); }
-  }
-  sync();
-});
-
-$("stockFile").addEventListener("change", async (e) => {
-  stock = null;
-  const f = e.target.files && e.target.files[0];
-  if (f) {
-    try {
-      const raw = new Uint8Array(await f.arrayBuffer());
-      const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", raw))].map((b) => b.toString(16).padStart(2, "0")).join("");
-      if (hex !== STOCK_SHA256) status("That is not M-VAVE's FM-1 V15 file. This page installs V15 only (from the Internet Archive); for V16 use tools/fm1_rescue.py.");
-      else { stock = readPackage(raw, f.name); status("That is M-VAVE's FM-1 V15. Press Install the stock firmware."); }
-    } catch (err) { status(err.message); }
-  }
-  sync();
-});
-
-async function run(pkg, label, isStock) {
-  let midi;
-  try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
-  catch (e) { status(ERR.denied); return; }
-  writing = true;
-  sync();
-  $("instBar").value = 0;
-  const reads = Math.ceil(pkg.image.length / 512), total = 80 + reads;
-  const step = (k, a) => {
-    log(`${k} ${a ?? ""}`);
-    if (k === "start") status(`Starting: ${a ?? ""}`);
-    if (k === "verify") { status("Checking the package (nothing written yet)"); $("instBar").value = Math.min(a, 80) / total * 100; }
-    if (k === "loader") status("Switching the FM-1 to update mode");
-    if (k === "write") { status(`Writing ${label}: don't unplug`); $("instBar").value = (80 + a) / total * 100; }
-    if (k === "reboot") status("Restarting");
-    if (k === "done") { $("instBar").value = 100; status(isStock ? "Done: the FM-1 has restarted with its original firmware." : `Done: the FM-1 has restarted with ${label} (${a}).`); }
-  };
-  try {
-    const up = new Updater(midi, log);
-    const ota = await up.find((id) => /^ota-/i.test(id.model));
-    if (ota) {                                       /* already in update mode: resume the write */
-      ota.link.close();
-      if (await up.resume(pkg.image, step)) step("done", pkg.product);
-      else status(ERR.stopped);
-    } else {
-      await up.install(pkg.image, pkg.product, step);
-    }
-  } catch (e) {
-    if (isStock && e && e.code === "mismatch") { $("instBar").value = 100; status("Done: the FM-1 has restarted with its original firmware."); }
-    else status((e && e.code && ERR[e.code] ? ERR[e.code] + (e.detail || "") : "Error: " + (e && e.message)));
-    log(String((e && e.stack) || e));
-  }
-  writing = false;
-  sync();
-}
-
-$("instLatest").addEventListener("click", () => latest && run(latest, `Windsynth ${latest.version}`, false));
-$("instFileGo").addEventListener("click", () => chosen && run(chosen, chosen.product, false));
-$("stockGo").addEventListener("click", () => stock && run(stock, "the stock firmware", true));
-</script>

@@ -132,31 +132,16 @@ extern void isr_timer5(void);
 #define BOOTGUARD_MAGIC 0x42475244u
 struct bootguard_s bootguard __attribute__((section(".noinit")));   /* declared in main.c (ota_commit) */
 
-static void hexs(char *b, uint32_t v)
-{
-    uint32_t i;
-    for (i = 0; i < 8u; i++)
-        b[i] = "0123456789ABCDEF"[(v >> (28u - 4u * i)) & 15u];
-    b[8] = 0;
-}
-
 static void fm1_fault(const fm1_crash_t *c)
 {
-    char b[12];
-    uint32_t t0;
+    uint32_t t0, v[5];
     fm1_audio_stop();
-    lcd_fill(0, 0, 240, 240, RGB(160, 0, 0));
-    draw_text_box(0, 8, 240, &FONT_S, "Windsynth CRASH", C_WHITE, 1);
-    hexs(b, c->vec);
-    draw_text_box(10, 40, 220, &FONT_S, b, C_WHITE, 0);
-    hexs(b, c->pc);
-    draw_text_box(10, 60, 220, &FONT_S, b, C_WHITE, 0);
-    hexs(b, c->emu);
-    draw_text_box(10, 84, 220, &FONT_S, b, C_WHITE, 0);
-    hexs(b, c->dbg);
-    draw_text_box(10, 102, 220, &FONT_S, b, C_WHITE, 0);
-    hexs(b, c->rets);
-    draw_text_box(10, 120, 220, &FONT_S, b, C_WHITE, 0);
+    v[0] = c->vec;
+    v[1] = c->pc;
+    v[2] = c->emu;
+    v[3] = c->dbg;
+    v[4] = c->rets;
+    ui_screen_crash(v);
     t0 = fm1_ticks();
     while ((uint32_t)(fm1_ticks() - t0) < 4000u * 1000u * FM1_TICKS_PER_US)
         ;
@@ -187,23 +172,8 @@ static void enter_uboot(const char *why)
  * reach it. PLAY tries again. The chip's own update mode stays the last resort (fm1_cstart). */
 static void safe_main(void)
 {
-    char b[24];
-    uint32_t t0, play;
-    lcd_fill(0, 0, 240, 240, C_BLACK);
-    draw_text_box(0, 18, 240, &FONT_B, "Windsynth SAFE MODE", C_HI, 1);
-    draw_text_box(0, 52, 240, &FONT_S, "IT CRASHED TWICE", C_WHITE, 1);
-    draw_text_box(0, 72, 240, &FONT_S, "WHILE STARTING.", C_WHITE, 1);
-    draw_text_box(0, 102, 240, &FONT_S, "NO SOUND. USB IS ON:", C_WHITE, 1);
-    draw_text_box(0, 122, 240, &FONT_S, "REINSTALL FROM THE", C_WHITE, 1);
-    draw_text_box(0, 142, 240, &FONT_S, "WEB INSTALLER.", C_WHITE, 1);
-    draw_text_box(0, 172, 240, &FONT_S, "PLAY: TRY AGAIN", C_HI, 1);
-    if (fm1_crash.magic == FM1_CRASH_MAGIC) {
-        b[0] = 'P';
-        b[1] = 'C';
-        b[2] = ' ';
-        hexs(b + 3, fm1_crash.pc);
-        draw_text_box(0, 208, 240, &FONT_S, b, C_GRAY, 1);
-    }
+    uint32_t t0, play, pc = fm1_crash.magic == FM1_CRASH_MAGIC ? fm1_crash.pc : 0u;
+    ui_screen_safe(pc, 0);
     fm1_input_init();
     panel_init();
     usb_start();
@@ -220,7 +190,7 @@ static void safe_main(void)
         if ((fm1_in.buttons & play) && fm1_ms - t0 > 500u) {
             bootguard.failed = 0;                   /* try again, from scratch */
             bootguard.pending = 0;
-            draw_text_box(0, 172, 240, &FONT_S, "STARTING...", C_HI, 1);
+            ui_screen_safe(pc, 1);
             usb_detach();
             fm1_delay_ms(30);
             fm1_reboot();
@@ -234,23 +204,6 @@ static void safe_main(void)
         if (usb.uboot_req)
             enter_uboot("UBOOT (USB)");
     }
-}
-
-static void splash(void)
-{
-    lcd_fill(0, 0, 240, 240, RGB(250, 244, 232));
-    cv_begin(240, 84, RGB(250, 244, 232));
-    {
-        static const char sub[] = "A windsynth for the FM-1";
-        int32_t w = text_w(&FONT_L, "Windsynth");
-        cv_text((240 - w) / 2, 0, &FONT_L, "Windsynth", RGB(196, 142, 92));
-        w = text_w(&FONT_S, sub);
-        cv_text((240 - w) / 2, 42, &FONT_S, sub, RGB(150, 132, 110));
-        w = text_w(&FONT_XS, OM_VERSION);              /* "DEV", or a release's "0.1.0 BETA" */
-        cv_text((240 - w) / 2, 66, &FONT_XS, OM_VERSION, RGB(170, 152, 130));
-    }
-    cv_blit(0, 92);
-    lcd_sync();
 }
 
 static void fm1_main(void)
@@ -267,7 +220,8 @@ static void fm1_main(void)
     }
     lcd_init();
     palette_set(1);
-    splash();
+    ui_splash();                                    /* the LED; the rest once the instrument runs (ui_boot) */
+    lcd_sync();
     if (om_dbg.magic != DBG_MAGIC) {
         memset(&om_dbg, 0, sizeof om_dbg);
         om_dbg.magic = DBG_MAGIC;
@@ -275,14 +229,8 @@ static void fm1_main(void)
     if (safe_mode)
         safe_main();                                /* never returns */
     if (fm1_crash.magic == FM1_CRASH_MAGIC && fm1_crash.count != om_dbg.crash_seen) {
-        char b[16];                                 /* a crash since the last boot: say so, a moment */
-        om_dbg.crash_seen = fm1_crash.count;
-        b[0] = 'P';
-        b[1] = 'C';
-        b[2] = ' ';
-        hexs(b + 3, fm1_crash.pc);
-        draw_text_box(0, 176, 240, &FONT_S, "RESTARTED AFTER A CRASH", RGB(255, 80, 60), 1);
-        draw_text_box(0, 196, 240, &FONT_S, b, C_GRAY, 1);
+        om_dbg.crash_seen = fm1_crash.count;        /* a crash since the last boot: say so, a moment */
+        ui_screen_restarted(fm1_crash.pc);
         fm1_wdt_feed();
         fm1_delay_ms(2500);
         fm1_wdt_feed();
@@ -309,8 +257,8 @@ static void fm1_main(void)
     fm1_delay_ms(30);
     if ((fm1_in.buttons & 3u) == 3u)
         panel_setup();                              /* OCT- + OCT+ held at power-on */
-    fm1_delay_ms(400);
     ui_init();
+    ui_boot();                                      /* the panel powers up, the instrument already playing */
 
     for (;;) {
         fm1_wdt_feed();

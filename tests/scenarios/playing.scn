@@ -1,0 +1,25 @@
+# Screens while playing: a note, breath, the TM pad (bend), portamento on; the MIDI shows on Setup
+wait 200
+midi B0 02 00
+midi 90 39 40
+breath 0 90 150
+midi E0 00 60
+tap PLAY
+wait 60
+shot play_synth.png
+tap ENV
+wait 30
+shot play_pitch.png
+tap ENV
+wait 30
+expect pitch >5700
+shot play_touch.png
+tap GLO
+wait 30
+shot play_breath.png
+tap GLO
+wait 30
+shot play_setup.png
+breath 90 0 100
+midi 80 39 00
+wait 100

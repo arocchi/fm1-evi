@@ -1,0 +1,38 @@
+# DBL's four settings (Model 4): each saved with its preset; sounds saved before DBL LFO are brought up to date
+wait 200
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+expect title Model
+expect knob1 DBL_LFO
+expect knob2 DBL_RATE
+expect knob3 DBL_DPTH
+expect knob4 DBL_TRK
+expect val1 TRI
+expect val3 35%
+expect val4 0%
+shot dbl_tri.png
+spin K3 2000
+expect val3 100%
+turn K1 1
+expect val1 SAW
+shot dbl_saw.png
+spin K4 2000
+expect val4 100%
+expect par38 2
+expect edited 1
+turn PRESET 1
+expect par38 1
+turn PRESET -1
+expect par38 1
+expect val3 35%
+# a preset code carries them
+turn K1 1
+spin K3 2000
+code
+turn PRESET 5
+expect par38 1
+import
+expect par38 2
+expect par27 1000

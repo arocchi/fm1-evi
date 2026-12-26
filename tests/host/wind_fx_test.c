@@ -8,7 +8,7 @@
  *   tail         Cloud after a short note: its level falls along a straight line in dB, without steps,
  *                and fades on past -100 dB to nothing (no hiss left circulating, and no dead stop)
  *   shimmer      an octave above the note (four notes' average), where Cloud has next to nothing, and more
- *                with more Shimmer
+ *                with more Shimmer; told the note, its octave is exact (no lines beside it)
  *   delay        the echo lands at Time, the next one at Feedback x it; Ping-pong: left at Time, right
  *                at twice it; Tape: its echo is darker than Digital's
  *   distortion   every type holds the level near the dry's at any Drive and stays bounded; with no Drive,
@@ -41,6 +41,18 @@ static void run(uint32_t n)
     uint32_t i;
     for (i = 0; i < n; i += 64)
         wf_process(buf + 2 * i, n - i < 64 ? n - i : 64);
+}
+
+/* run, then take the dry back out: with the delay's and the reverb's Mix a send (WF_MIX_SEND), the dry stays
+ * at full level at every Mix, so a check of the wet alone subtracts it */
+static int32_t dry[MAXN * 2];
+static void run_wet(uint32_t n)
+{
+    uint32_t i;
+    memcpy(dry, buf, (size_t)n * 2u * sizeof buf[0]);
+    run(n);
+    for (i = 0; i < 2u * n; i++)
+        buf[i] -= dry[i];
 }
 
 static float at(uint32_t i, int ch) { return (float)buf[2 * i + ch] * (1.0f / 8388608.0f); }
@@ -189,7 +201,7 @@ static void test_tail(void)
         ph -= ph >= 1.0f ? 1.0f : 0.0f;
         buf[2 * i] = buf[2 * i + 1] = (int32_t)((2.0f * ph - 1.0f) * 0.25f * 8388607.0f);
     }
-    run(12 * SR);
+    run_wet(12 * SR);
     for (i = 0; i < nw; i++) {
         e[i] = win_db(i);
         pk = e[i] > e[pk] ? i : pk;
@@ -257,7 +269,7 @@ static void test_shimmer(void)
             for (i = 0; i < n; i++)
                 buf[2 * i] = buf[2 * i + 1] =
                     (int32_t)(fm_sinf(FM_TWO_PI * NOTE[j] * (float)i / WV_SR) * 0.3f * 8388607.0f);
-            run(n);
+            run_wet(n);
             o[k] += 0.25f * tone_at(2 * SR, SR / 2, 2.0f * NOTE[j]);
             f[k] += 0.25f * tone_at(2 * SR, SR / 2, NOTE[j]);
         }
@@ -266,6 +278,61 @@ static void test_shimmer(void)
              o[1], o[0], f[1], f[0], o[2]);
     check(o[1] > 4.0f * o[0] && o[1] > 0.25f * f[1] && o[1] > 1.5f * o[2], m);
 }
+
+#if WF_SH_ALIGN
+/* the shimmer told the note (wf_note): the octave it adds is exactly one, not the nearest line of its grains' own
+ * rate. The tank with no Mod, the shimmer's part alone (the tank is linear: with it less without it). */
+static float tone_db(uint32_t from, uint32_t n, double hz)   /* one long window (Hann): fine enough to tell the lines apart */
+{
+    double s = 0.0, c = 0.0;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        double t = hz * i / WV_SR, w = 0.5 - 0.5 * (double)fm_cosf(FM_TWO_PI * (float)i / (float)n);
+        float p = FM_TWO_PI * (float)(t - (double)(uint32_t)t);
+        s += w * at(from + i, 0) * fm_sinf(p);
+        c += w * at(from + i, 0) * fm_cosf(p);
+    }
+    return 3.0103f * fm_log2f((float)((s * s + c * c) * 16.0 / ((double)n * n)) + 1e-18f);
+}
+static void test_shimmer_tune(void)
+{
+    static const float NOTE[4] = {146.8f, 293.7f, 370.0f, 587.3f};
+    char m[200];
+    int j;
+    for (j = 0; j < 4; j++) {
+        uint32_t i, k, n = 5 * SR;
+        float at2, side = -200.0f, d;
+        for (k = 0; k < 2; k++) {
+            wf_init();
+            defaults();
+            wf_cfg.rv_type = WF_RV_SHIMMER;
+            wf_cfg.rv_mix = 1.0f;
+            wf_cfg.rv_decay = 0.6f;
+            wf_cfg.rv_mod = 0.0f;
+            wf_cfg.rv_shim = k ? 0.0f : 0.55f;
+            for (i = 0; i < n; i++)
+                buf[2 * i] = buf[2 * i + 1] =
+                    (int32_t)(fm_sinf(FM_TWO_PI * ((float)((double)NOTE[j] * i / WV_SR - (double)(uint32_t)((double)NOTE[j] * i / WV_SR)))) * 0.3f * 8388607.0f);
+            for (i = 0; i < n; i += 64) {
+                wf_note(NOTE[j], 1.0f);
+                wf_process(buf + 2 * i, n - i < 64 ? n - i : 64);
+            }
+            if (!k)
+                memcpy(dry, buf, sizeof buf);
+        }
+        for (i = 0; i < 2 * n; i++)
+            buf[i] = dry[i] - buf[i];
+        at2 = tone_db(3 * SR, 2 * SR, 2.0f * NOTE[j]);
+        for (d = 2.0f; d < 24.0f; d += 0.5f) {      /* (2 s of tone: lines 0.5 Hz apart) */
+            float a = tone_db(3 * SR, 2 * SR, 2.0f * NOTE[j] + d), b = tone_db(3 * SR, 2 * SR, 2.0f * NOTE[j] - d);
+            a = a > b ? a : b;
+            side = a > side ? a : side;
+        }
+        snprintf(m, sizeof m, "Shimmer at %.0f Hz: its octave %.1f dB, the loudest line 2 to 24 Hz either side %.1f dB", NOTE[j], at2, side);
+        check(at2 > side + 10.0f, m);
+    }
+}
+#endif
 
 static uint32_t peak_near(uint32_t c, int ch)   /* the loudest sample within 5 ms of c */
 {
@@ -277,6 +344,19 @@ static uint32_t peak_near(uint32_t c, int ch)   /* the loudest sample within 5 m
             best = i;
         }
     return best;
+}
+
+/* a click's level after one pass through the feedback at fb: its flat spectrum through the mode's own filters
+ * (wf_dl_pass_gain), averaged in power over the band. The first echo is the click itself. */
+static float click_repeat(uint32_t mode, float fb)
+{
+    double e = 0.0;
+    uint32_t k;
+    for (k = 0; k < 1024u; k++) {
+        float g = wf_dl_pass_gain(mode, ((float)k + 0.5f) * (0.5f * WV_SR / 1024.0f));
+        e += (double)g * g;
+    }
+    return fb * fm_sqrtf((float)(e / 1024.0));
 }
 
 static void test_delay(void)
@@ -294,9 +374,12 @@ static void test_delay(void)
     p2 = peak_near(2 * t, 0);
     a1 = rms(p1 - 60, 120, 0);
     a2 = rms(p2 - 60, 120, 0);
-    snprintf(m, sizeof m, "Digital: echoes at %.1f and %.1f ms, the second %.2f of the first (Feedback 0.5)",
-             p1 * 1000.0f / WV_SR, p2 * 1000.0f / WV_SR, a2 / a1);
-    check(p1 > t - 60 && p1 < t + 110 && p2 > 2 * t - 60 && p2 < 2 * t + 110 && a2 > 0.4f * a1 && a2 < 0.6f * a1, m);
+    /* (the second echo: Feedback 0.5 times what the feedback's filters leave of a click; at the full rate,
+     * WF_DL_FULL, the 11 kHz low-pass sits inside the band and takes more of it than at half the rate) */
+    snprintf(m, sizeof m, "Digital: echoes at %.1f and %.1f ms, the second %.2f of the first (Feedback 0.5: %.2f expected)",
+             p1 * 1000.0f / WV_SR, p2 * 1000.0f / WV_SR, a2 / a1, click_repeat(WF_DL_DIGITAL, 0.5f));
+    check(p1 > t - 60 && p1 < t + 110 && p2 > 2 * t - 60 && p2 < 2 * t + 110 &&
+          a2 > 0.85f * click_repeat(WF_DL_DIGITAL, 0.5f) * a1 && a2 < 1.1f * click_repeat(WF_DL_DIGITAL, 0.5f) * a1, m);
     check(rms(t / 2, t / 4, 0) < 0.01f * a1, "Digital: nothing between the echoes");
     /* Ping-pong: left at Time, right at twice it */
     defaults();
@@ -605,17 +688,75 @@ static void test_screen(void)
           "Delay: Tape and Analog repeats darker than Digital's");
 }
 
+/* the EVI's build (claude/fm1-fx.patch): Mix as a send, 0.5 dB a step, the dry untouched; the ducking */
+static void test_evi(void)
+{
+    uint32_t t = 11029, i, same = 1;
+    float a[2], d[2];
+    char m[200];
+    int k;
+    for (k = 0; k < 2; k++) {           /* the first echo at Mix 100 and at Mix 50: 25 dB apart */
+        defaults();
+        wf_cfg.dl_mix = k ? 0.5f : 1.0f;
+        wf_cfg.dl_ms = 250.0f;
+        wf_cfg.dl_fb = 0.5f;
+        fill_click(SR);
+        memcpy(dry, buf, (size_t)SR * 2u * sizeof buf[0]);
+        run(SR);
+        for (i = 0; i < t - 100; i++)   /* before the echo: the dry, to its last bit (in at 1/8388608, out at
+                                         * 8388607, truncated: one step toward 0 at most, -138 dB, as with any
+                                         * effect on) */
+            same &= buf[2 * i] - dry[2 * i] <= 1 && buf[2 * i] - dry[2 * i] >= -1 &&
+                    buf[2 * i + 1] - dry[2 * i + 1] <= 1 && buf[2 * i + 1] - dry[2 * i + 1] >= -1;
+        a[k] = rms(peak_near(t, 0) - 60, 120, 0);
+    }
+    snprintf(m, sizeof m, "Mix as a send: Mix 50 is %.1f dB under Mix 100 (25 expected), the dry untouched (%s)",
+             20.0f * 0.30103f * fm_log2f(a[0] / a[1]), same ? "yes" : "no");
+    check(same && fm_fabsf(20.0f * 0.30103f * fm_log2f(a[0] / a[1]) - 25.0f) < 0.5f, m);
+    for (k = 0; k < 2; k++) {           /* Tape under a held note: its echoes with ducking 0.7 and without */
+        defaults();
+        wf_cfg.dl_mix = 1.0f;
+        wf_cfg.dl_mode = WF_DL_TAPE;
+        wf_cfg.dl_ms = 250.0f;
+        wf_cfg.dl_fb = 0.45f;
+        wf_cfg.dl_duck = k ? 0.7f : 0.0f;
+        for (i = 0; i < 2u * SR; i++)
+            buf[2 * i] = buf[2 * i + 1] = (int32_t)(fm_sinf(FM_TWO_PI * 330.0f * (float)i / WV_SR) * 0.2f * 8388607.0f);
+        run_wet(2u * SR);
+        d[k] = rms(SR, SR / 2, 0);
+    }
+    snprintf(m, sizeof m, "Ducking 0.7: Tape's echoes %.1f dB down while the note sounds", 20.0f * 0.30103f * fm_log2f(d[0] / d[1]));
+    check(20.0f * 0.30103f * fm_log2f(d[0] / d[1]) > 6.0f, m);
+}
+
+/* the reverb by breath: 0 the same at every breath; +50 18 dB less at none, -50 18 dB less at full, straight in dB */
+static void test_breath_send(void)
+{
+    float a = 6.0206f * fm_log2f(wf_breath_send(0.5f, 0.0f)), b = 6.0206f * fm_log2f(wf_breath_send(0.5f, 0.5f));
+    float c = 6.0206f * fm_log2f(wf_breath_send(-0.5f, 1.0f));
+    int same = 1, i;
+    for (i = 0; i <= 127; i++)
+        same &= wf_breath_send(0.0f, (float)i / 127.0f) == 1.0f;
+    check(same && wf_breath_send(0.5f, 1.0f) == 1.0f && wf_breath_send(-0.5f, 0.0f) == 1.0f, "Reverb by breath: 0 changes nothing, nor its full end");
+    check(fm_fabsf(a + 18.0f) < 0.1f && fm_fabsf(b + 9.0f) < 0.1f && fm_fabsf(c + 18.0f) < 0.1f, "Reverb by breath: 18 dB at the ends of 50, straight in dB");
+}
+
 int main(void)
 {
+    test_breath_send();
     test_screen();
     test_off();
     test_reverb();
     test_tail();
     test_shimmer();
+#if WF_SH_ALIGN
+    test_shimmer_tune();
+#endif
     test_delay();
     test_distortion();
     test_modulation();
     test_switching();
+    test_evi();
     if (fails)
         printf("wind_fx: %d FAILED\n", fails);
     else

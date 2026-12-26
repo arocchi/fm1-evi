@@ -1,0 +1,81 @@
+# The Save page's names, and preset codes
+wait 200
+turn PRESET 2
+tap SAVE
+wait 50
+shot save-random.png
+# word wheels go round; from whatever it proposed to none: import a code with known words first
+tap HOME
+# what was played before a code is kept apart: the sound and the words come with it
+spin K1 7
+code
+expect par1 51
+import
+expect name Steiner_Lead
+expect par1 51
+expect edited 1
+import EVI2AAAA
+expect par1 51
+tap SAVE
+expect title Save
+tap SAVE
+wait 100
+expect preset 65
+code
+turn PRESET -1
+expect preset 35
+import
+expect par1 51
+expect msg0 IMPORTED
+tap SAVE
+expect saveslot 66
+# the words came along: the same name
+tap SAVE
+wait 100
+expect preset 66
+# GLO three times: Share
+wait 1500
+tap GLO
+tap GLO
+tap GLO
+expect title Share
+wait 100
+expect stale 0
+shot share.png
+tap GLO
+expect title Breath
+expect stale 0
+# a name too long isn't saved; the knobs turn its words, round the ends
+turn PRESET -1
+tap SAVE
+words 4 23 6 3
+expect savename Very_Crumary_Sax_at_Sea
+wait 50
+shot save-long.png
+tap SAVE
+wait 50
+expect title Save
+words 0 0 0 0
+wait 50
+tap SAVE
+expect title Save
+words 4 4 1 0
+expect savename Very_Jazzy_Horn
+wait 50
+expect stale 0
+shot save-own.png
+turn PRESET 1
+wait 50
+shot save-other.png
+turn PRESET 1
+wait 50
+shot save-new.png
+spin K4 -1
+expect savename Very_Jazzy_Horn_Underwater
+spin K4 1
+spin K1 9
+expect savename Jazzy_Horn
+tap SAVE
+wait 50
+expect name Jazzy_Horn
+expect preset 67

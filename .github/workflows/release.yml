@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Test EVI for FM-1, build the firmware and the browser version, publish them.
+#   pull request    everything built and tested, the results kept with the run
+#   push to main    the same, then the web page published with the latest release's firmware in its installer
+#   new VERSION     a push to main whose VERSION has no tag yet (0.0.x never counts) is a release: tagged vX.Y.Z and
+#                   published with the .fwsc, EVI.html and its CHANGELOG.md section
+name: Test, build and publish
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is this a release?
+        id: v
+        run: |
+          ver=$(tr -d ' \r\n' < VERSION)
+          echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION is '$ver', not X.Y.Z"; exit 1; }
+          case "$ver" in 0.0.*) exit 0;; esac
+          git ls-remote --exit-code --tags origin "refs/tags/v$ver" >/dev/null && { echo "v$ver is already released"; exit 0; }
+          awk -v v="$ver" '$0 == "## " v {f = 1; next} /^## |^---$/ {if (f) exit} f' CHANGELOG.md | grep -q . ||
+            { echo "::error::CHANGELOG.md has no '## $ver' section"; exit 1; }
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "release=$ver" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Packages
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang lld
+          python3 -m pip install --quiet -r requirements.txt numpy
+
+      - name: The open toolchain, the update loader, the SDK files (SHA-256 checked)
+        run: bash -c '. tools/get_open_toolchain.sh "$HOME/fm1-toolchain"'
+
+      - name: Build the firmware
+        env:
+          RELEASE: ${{ steps.v.outputs.release }}
+        run: |
+          python3 tools/build.py ${RELEASE:+--release "$RELEASE"}
+          [ -z "$RELEASE" ] || cp "build/evi-fm1-$RELEASE.fwsc" build/windsynth.fwsc     # (the name the tests look for)
+          python3 tools/check_fwsc.py build/windsynth.fwsc --app build/windsynth.bin --ref "$PI32V2_LOADER"
+
+      - name: Tests (the browser version and the page are built here too)
+        env:
+          OM_VERSION: ${{ steps.v.outputs.release || 'DEV' }}
+        run: |
+          sh tests/run_tests.sh
+          sh web/site/build.sh
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: scenarios
+          path: build/scenarios/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: files
+          path: |
+            build/*.fwsc
+            build/emu/EVI.html
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: build/site/
+          include-hidden-files: true
+
+  release:
+    name: GitHub Release
+    if: needs.build.outputs.release != ''
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: files
+          path: files
+      - name: Tag this commit and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ needs.build.outputs.release }}
+        run: |
+          { awk -v v="$VER" '$0 == "## " v {f = 1; next} /^## |^---$/ {if (f) exit} f' CHANGELOG.md | sed '/./,$!d'
+            echo; sed "s/VERSION/$VER/g" .github/release-notes.md; } > notes.md
+          gh release create "v$VER" --target "$GITHUB_SHA" --title "EVI for FM-1 $VER (beta)" --notes-file notes.md \
+            "files/evi-fm1-$VER.fwsc" files/emu/EVI.html
+
+  pages:
+    name: Web page
+    if: >-
+      always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.result == 'success' &&
+      (needs.release.result == 'success' || needs.release.result == 'skipped')
+    needs: [build, release]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: site
+      - name: The latest release's firmware, for the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
+                  --jq '.[] | select(.isDraft | not) | .tagName' | grep -E '^v[0-9]+\.[0-9]+' | sort -V | tail -1)
+          [ -n "$tag" ] || { echo "no release yet"; exit 0; }
+          mkdir -p site/firmware
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'evi-fm1-*.fwsc' --dir site/firmware
+          python3 tools/site_latest.py "${tag#v}" site/firmware
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+          include-hidden-files: true
+      - id: deployment
+        uses: actions/deploy-pages@v5

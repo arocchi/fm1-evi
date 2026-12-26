@@ -1,102 +1,140 @@
-# The pages: one button each (HOME: Filter, Engine (named for the engine) and Noise, LFO: LFO and LFO 2, SEL: Mod 1-4, SEQ: Pitch and Pitch 2, GLO: Setup and Setup 2,
-# FX: Distortion, Modulation, Delay, Reverb and Reverb 2,
-# pressed again), EDIT and SELECT step through all
+# The pages: HOME the synth box (K4 the waveform), ENV Pitch and Touch, SEL the model, GLO Breath and Setup
 wait 200
-expect title Filter
-expect knob1 Cutoff
-expect knob3 Slope
-expect knob4 Breath
-tap HOME
-expect view 1
-expect title Classic
-expect knob3 Morph
-shot engine_page.png
-tap HOME
-expect view 2
-expect knob1 Level
-expect knob2 Type
-expect val2 BP
-expect val3 +24_st
-shot noise_page.png
-tap HOME
-expect view 0
+expect title Synth
+expect knob1 BR.LEV.
+expect knob2 RES.
+expect knob3 S.E.D.
+expect knob4 WAVE
+expect val1 0
+expect val4 SAW
+shot synth.png
+# K4 steps the waveform through switches 2-4, stopping at the ends; TM is left alone
+turn K4 1
+expect par6 1
+expect par5 0
+expect val4 SQR
+turn K4 1
+expect par5 1
+expect val4 RECT
+turn K4 1
+expect par7 1
+expect val4 DBL
+shot synth_dbl.png
+turn K4 1
+expect par7 1
+expect par4 0
+turn K4 -3
+expect par7 0
+expect par6 0
+expect par5 0
 tap ENV
-expect view 3
-shot breath_page.png
-tap LFO
-expect view 4
-expect knob1 Shape
-expect knob2 Rate
-expect knob3 Dest
-expect knob4 Amount
-expect val1 Sine
-expect val2 5.0Hz
-expect val3 Pitch
-expect val4 0c
-shot lfo_page.png
-tap LFO
-expect view 5
-expect knob1 Fade
-expect knob2 Sync
-expect val1 Off
-expect val2 Free
-wait 50
-shot lfo2_page.png
+expect title Pitch
+expect knob1 TUNE
+expect knob4 PORT
+expect val3 2:1
+shot pitch.png
+tap ENV
+expect title Touch
+expect knob1 TM
+expect knob3 RETURN
+expect val3 HOLD
+turn K1 1
+expect par4 1
+turn K3 1
+expect val3 CENTRE
+shot touch.png
 tap SEL
-expect view 6
-shot mod1_page.png
-tap SEL
-expect view 7
+expect title Model
+expect knob1 BR>CUT
+expect val1 6.00_oct
+shot model1.png
 tap SEL
 tap SEL
-expect view 9
 tap SEL
-expect view 6
-tap SEQ
-expect view 10
-expect knob1 Bend
-shot pitch_page.png
-tap SEQ
-expect view 11
-expect knob1 CC_depth
-wait 50
-shot pitch2_page.png
+tap SEL
+expect knob4 OUTPUT
+tap SEL
+expect knob1 TM_RET
+tap SEL
+expect knob1 BR>CUT
 tap GLO
-expect view 12
-shot setup_page.png
+expect title Breath
+expect knob1 BR_ZERO
+expect knob3 CURVE
+expect val3 LIN
+expect knob4 KNEE
+expect val4 CC_25
+spin K4 -1000
+expect val4 OFF
+spin K4 2000
+expect val4 CC_50
+spin K4 -500
+expect val4 CC_25
+shot breath.png
 tap GLO
-expect view 13
-expect knob1 Speaker
-expect val1 Auto
-expect knob2 -
-shot setup2_page.png
-tap GLO
-expect view 12
-tap GLO
-tap EDIT
-expect view 14
-tap FX
-expect view 15
-tap FX
-expect view 16
-tap FX
-expect view 17
-tap FX
-expect view 18
-tap FX
-expect view 14
-tap FX
-tap FX
-tap FX
-tap FX
-tap EDIT
-expect view 0
-turn SELECT 3
-expect view 3
-turn SELECT -4
-expect view 18
-tap HOME
-expect view 0
-# nothing on the screen is stale
+expect title Setup
+expect knob1 SOURCE
+expect val1 CC2
+expect knob2 PORT_CC
+expect val3 OMNI
+expect val4 AUTO
+shot setup.png
+# PLAY: the portamento button, latched
+tap PLAY
+expect par64 1
+wait 20
+expect port 1
+tap PLAY
+expect par64 0
 wait 50
 expect stale 0
+# Volume (HOME again): the three as on Synth, VOL. on knob 4; the meter
+tap HOME
+wait 40
+expect title Synth
+tap HOME
+wait 40
+expect title Volume
+expect knob1 BR.LEV.
+expect knob2 RES.
+expect knob3 S.E.D.
+expect knob4 VOL.
+expect val4 5.0
+midi 90 45 64
+midi B0 02 60
+wait 400
+shot volume.png
+spin K4 50
+expect val4 10.0
+wait 400
+shot volume_full.png
+# Wave (again): the waveform live under the same four knobs; ALGORITHM steps the wave
+tap HOME
+wait 400
+expect title Wave
+shot wave_full.png
+expect knob1 BR.LEV.
+expect knob4 VOL.
+spin K4 -50
+expect par0 50
+wait 400
+shot wave_mid.png
+tap HOME
+wait 40
+expect title Synth
+tap HOME
+tap HOME
+wait 40
+expect title Wave
+turn ALGO 1
+wait 1500
+expect par5 0
+expect par6 1
+shot wave_square.png
+midi B0 02 00
+midi 80 45 00
+wait 500
+shot wave_held.png
+tap HOME
+wait 40
+expect title Synth

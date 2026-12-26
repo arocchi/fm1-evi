@@ -3,4 +3,5 @@ build/
 __pycache__/
 *.o
 .venv/
-site/
+/site/
+midi_out.txt

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Windsynth in the browser (FoMni's emulator, from X0X's): the host simulator (host/windsynth_host.c: the whole app, UI and instrument,
+/* EVI (from Windsynth) in the browser (FoMni's emulator, from X0X's): the host simulator (host/windsynth_host.c: the whole app, UI and instrument,
  * against a simulated FM-1) compiled to WebAssembly and run in an AudioWorklet. The worklet asks
  * for audio; producing it advances the device's clock one millisecond at a time, which runs the
  * engine every 256 samples (the I2S half buffer) and the UI every 16 ms, as on the FM-1. The page
@@ -47,7 +47,11 @@ __attribute__((used, visibility("default"))) void web_render(uint32_t n)
     }
 }
 
-__attribute__((used, visibility("default"))) void web_boot(void) { boot(); }
+__attribute__((used, visibility("default"))) void web_boot(void)
+{
+    boot();
+    ui_boot();                          /* with the start-up screen, as on the FM-1 */
+}
 __attribute__((used, visibility("default"))) void web_buttons(uint32_t m) { held_btn = m; }
 __attribute__((used, visibility("default"))) void web_keys(uint32_t m) { held_keys = m; }
 __attribute__((used, visibility("default"))) void web_enc(int role, int32_t n)
@@ -89,9 +93,9 @@ __attribute__((used, visibility("default"))) uint32_t web_store_writes(void) { r
 __attribute__((used, visibility("default"))) uint32_t web_nobj(void) { return OBJ_NOBJ; }
 __attribute__((used, visibility("default"))) uint32_t web_store_max(void) { return PLAT_STORE_MAX; }
 
-/* the instrument's state for the page's monitor: note, gate, breath, bend, cutoff, res, amp, morph,
- * level, the sounding note (-1 none), the MIDI packets received, the breath hint (wc_breath_hint, -1 none)
- * and the breath source */
+/* the instrument's state for the page's monitor: note, gate, breath, TM, cutoff (0..1 over 20 Hz..20 kHz),
+ * duty cycle, VCA, pitch, level, the sounding note (-1 none), the MIDI packets received, the breath hint
+ * (wc_breath_hint, -1 none) and the breath source */
 static float state[13];
 __attribute__((used, visibility("default"))) float *web_state(void)
 {
@@ -99,10 +103,10 @@ __attribute__((used, visibility("default"))) float *web_state(void)
     state[1] = wa_state.gate;
     state[2] = wa_state.breath;
     state[3] = wa_state.bend;
-    state[4] = wa_state.cutoff;
-    state[5] = wa_state.res;
-    state[6] = wa_state.amp;
-    state[7] = wa_state.morph;
+    state[4] = cut_pos(wa_state.cutoff);
+    state[5] = wa_state.duty;
+    state[6] = wa_state.vca;
+    state[7] = wa_state.pitch;
     state[8] = wa_state.level;
     state[9] = (float)wa_state.top;
     state[10] = (float)wa_state.midi_seen;
@@ -110,4 +114,44 @@ __attribute__((used, visibility("default"))) float *web_state(void)
     state[11] = (float)wc_breath_hint(&mon, wc_cfg.breath_src);   /* breath on another source, -1 */
     state[12] = (float)wc_cfg.breath_src;
     return state;
+}
+
+/* a preset code out (the sound being played) and in (web_text() first filled with it): 0 taken */
+static char code_text[1024];
+__attribute__((used, visibility("default"))) char *web_text(void) { return code_text; }
+__attribute__((used, visibility("default"))) uint32_t web_text_max(void) { return sizeof code_text - 1u; }
+__attribute__((used, visibility("default"))) void web_code(void) { project_share(code_text); }
+__attribute__((used, visibility("default"))) int web_import(void) { return ui_import(code_text); }
+
+/* the settings as the voice has them, for the page's MIDI recorder: "id=value" for each of the voice's own
+ * (evi.h ids, which evi_render takes), so a recorded take renders as it was played */
+static char par_text[4096];
+__attribute__((used, visibility("default"))) const char *web_settings(void)
+{
+    char *o = par_text, *end = par_text + sizeof par_text - 32;
+    int i;
+    for (i = 0; i < EVI_NPARAMS && o < end; i++) {
+        const evi_param_info_t *e = evi_param_info(i);
+        float v = i == EVI_CAL_TMHP && !proj.par[P_TMRET] ? 0.0f : wa_param_value(i, proj.par[i]);
+        int32_t q = (int32_t)(v * 10000.0f + (v < 0.0f ? -0.5f : 0.5f)), a = q < 0 ? -q : q;
+        const char *s = e->id;
+        if (o != par_text)
+            *o++ = ' ';
+        while (*s)
+            *o++ = *s++;
+        *o++ = '=';
+        if (q < 0)
+            *o++ = '-';
+        {   /* a / 10000, four decimals */
+            char t[12];
+            int n = 0;
+            int32_t ip = a / 10000, fp = a % 10000, k;
+            do { t[n++] = (char)('0' + ip % 10); ip /= 10; } while (ip);
+            while (n) *o++ = t[--n];
+            *o++ = '.';
+            for (k = 1000; k; k /= 10) *o++ = (char)('0' + fp / k % 10);
+        }
+    }
+    *o = 0;
+    return par_text;
 }

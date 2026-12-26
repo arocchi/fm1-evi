@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The installer on the page, end to end in headless Chrome: build/emu/Windsynth.html served as GitHub
+// The installer on the page, end to end in headless Chrome: build/site/index.html served as GitHub
 // Pages serves it (with firmware/latest.json and the package beside it), Web MIDI replaced by a
-// simulated FM-1 (tests/web/fake_fm1.mjs), then the buttons pressed: "Install Windsynth <version>" (the
+// simulated FM-1 (tests/web/fake_fm1.mjs), then the buttons pressed: "Install EVI <version>" (the
 // latest release), and a chosen .fwsc file. Each must end "Done", with every read answered right.
-//   node tests/web/installer_page_test.mjs CHROME      (after web/emu/build.sh and ./build.sh)
+//   node tests/web/installer_page_test.mjs CHROME      (after web/site/build.sh and tools/build.py)
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFileSync, rmSync, mkdtempSync } from "node:fs";
@@ -16,7 +16,7 @@ const pkg = readFileSync("build/windsynth.fwsc");
 let product = "";
 for (let i = 0; i < 20; i++) { const m = pkg[(i + 1) * 0x2F + i]; if (m !== 0x7D) product += String.fromCharCode((m - i - 1) & 0xFF); }
 const files = {
-  "/": [readFileSync("build/emu/Windsynth.html"), "text/html"],
+  "/": [readFileSync("build/site/index.html"), "text/html"],
   "/firmware/latest.json": [JSON.stringify({ version: "9.9.9", product, file: "windsynth.fwsc" }), "application/json"],
   "/firmware/windsynth.fwsc": [pkg, "application/octet-stream"],
 };
@@ -71,10 +71,10 @@ const js = async (expr) => (await call("Runtime.evaluate", { expression: expr, a
 const until = async (expr, ms) => { const end = Date.now() + ms; for (;;) { const v = await js(expr); if (v || Date.now() > end) return v; await new Promise((r) => setTimeout(r, 250)); } };
 
 const label = await until(`!document.getElementById("instLatest").disabled && document.getElementById("instLatest").textContent`, 10000);
-ok(label === "Install Windsynth 9.9.9", `the latest release found: "${label}"`);
+ok(label === "Install EVI 9.9.9", `the latest release found: "${label}"`);
 await js(`document.getElementById("instLatest").click()`);
 let st = await until(`(s => /^Done|Error|not |lost|stopped/.test(s) && s)(document.getElementById("instStatus").textContent)`, 60000);
-ok(/^Done: the FM-1 has restarted with Windsynth 9\.9\.9/.test(st || ""), `install the latest: "${st}"`);
+ok(/^Done: the FM-1 has restarted with EVI 9\.9\.9/.test(st || ""), `install the latest: "${st}"`);
 ok(await js(`window.__fm1.bad === 0 && window.__fm1.served > 20`), "every read answered with the package's bytes");
 ok(await js(`document.getElementById("instBar").value === 100`), "the progress bar full");
 

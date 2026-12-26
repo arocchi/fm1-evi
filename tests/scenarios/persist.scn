@@ -1,44 +1,80 @@
-# A change saves itself when quiet (4 s after it), and comes back after a reboot
+# A change is kept by itself when quiet, and comes back after a restart; a preset keeps its sound
 wait 200
-spin K1 30
-expect par0 45
-expect dirty 1
-expect store_writes 0
-wait 2000
-expect store_writes 0
-wait 3000
-expect store_writes 1
+spin K2 20
+expect par2 70
+wait 5000
 expect dirty 0
 reboot
 wait 200
-expect par0 45
-# not while a note sounds
-spin K2 10
-midi 90 3C 64
-midi B0 02 7F
-wait 6000
-expect store_writes 1
-midi 80 3C 00
-wait 5000
-expect store_writes 2
-# SAVE held: reset to the defaults (SAVE again to confirm)
-press SAVE
-wait 1600
-release SAVE
+expect par2 70
+turn PRESET 1
+expect preset 2
+# (P02, The Real Thing: S.E.D. 30)
+expect par3 30
+turn PRESET -1
+expect preset 1
+expect par3 50
+# The model's sound (DRIVE, par21) is the preset's own; the player's settings (KNEE, par37) are for every preset
+turn PRESET 2
+expect preset 3
+tap SEL
+tap SEL
+expect title Model
+expect knob3 DRIVE
+expect par21 128
+spin K3 40
+expect par21 >130
+expect edited 1
+shot model-drive.png
+# SAVE opens the Save page; a factory preset can't be saved over: the first empty slot of the player's
 tap SAVE
-expect par0 15
-expect par1 0
-# nothing on the screen is stale
-wait 50
+wait 100
+expect title Save
+expect saveslot 65
 expect stale 0
-# a save that fails is tried again after another quiet spell, not every frame (each try erases a sector)
-storefail 1
-spin K1 1
+tap SAVE
+wait 300
+expect preset 65
+expect edited 0
+turn PRESET -40
+expect preset 1
+turn PRESET 2
+expect preset 3
+expect par21 128
+turn PRESET 40
+expect preset 65
+expect par21 >130
+# again: on the player's own it updates it; another button doesn't save
+spin K3 40
+expect edited 1
+tap SAVE
+expect saveslot 65
+tap HOME
+expect msg0 NOT_SAVED
+expect edited 1
+tap SAVE
+tap SAVE
+wait 100
+expect edited 0
+expect preset 65
+turn PRESET 1
+expect preset 65
+# another slot: a second one
+spin K3 40
+tap SAVE
+turn PRESET 1
+expect saveslot 66
+tap SAVE
 wait 5000
-expect store_tries 1
-expect dirty 1
-wait 4000
-expect store_tries 2
-storefail 0
-wait 4500
-expect dirty 0
+expect preset 66
+reboot
+wait 200
+expect preset 66
+expect edited 0
+# BR SLEW (par33) is the preset's own too (P09, Velvet Sax: 15 ms)
+turn PRESET -40
+turn PRESET 8
+expect preset 9
+expect par33 293
+turn PRESET -1
+expect par33 91

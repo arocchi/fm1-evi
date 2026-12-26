@@ -1,0 +1,466 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Copyright (C) 2026 Jeff Croft (FM-1 Windsynth's wind_app, which this is adapted from) and Alessio Rocchi.
+ * This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL
+ * was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+/* The EVI instrument on the FM-1: see evi_app.h. */
+#include "evi_app.h"
+#include "../dsp/fastmath.h"
+#include "../wind/wind_fx.h"
+
+const char *const WA_NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+
+/* the knobs' names on the screen (the panel's, short enough for a quarter of it) */
+static const char *const NAME[P_NPARAMS] = {
+    [P_VOL] = "VOL.", [P_BRLEV] = "BR.LEV.", [P_RES] = "RES.", [P_SED] = "S.E.D.",
+    [P_SW_TM] = "TM", [P_SW_RECT] = "RECT", [P_SW_SAW] = "SAW/SQ", [P_SW_DBL] = "DBL",
+    [P_TUNE] = "TUNE", [P_FINE] = "FINE", [P_SCALE] = "SCALE", [P_PORT] = "PORT",
+    [P_TMSENS] = "TM SENS", [P_BRZERO] = "BR ZERO", [P_BRSENS] = "BR SENS",
+    [EVI_CAL_KF] = "BR>CUT", [EVI_CAL_FMIN] = "SWEEP -", [EVI_CAL_FSVCA] = "VCA +",
+    [EVI_CAL_VCALAW] = "VCA LAW", [EVI_CAL_REST] = "REST", [EVI_CAL_LEVOCT] = "LEV RNG",
+    [EVI_CAL_DRIVE] = "DRIVE", [EVI_CAL_ASYM] = "ASYM", [EVI_CAL_RESMAX] = "RES MAX",
+    [EVI_CAL_RESCOMP] = "RES CMP", [EVI_CAL_RECT] = "RECT", [EVI_CAL_DBLRATE] = "DBL RATE",
+    [EVI_CAL_DBLDEPTH] = "DBL DPTH", [EVI_CAL_DBLTRACK] = "DBL TRK", [EVI_CAL_TMPW] = "TM>PW",
+    [EVI_CAL_TMRANGE] = "RANGE", [EVI_CAL_TMHP] = "TM RET", [EVI_CAL_BRCURVE] = "CURVE",
+    [EVI_CAL_BRSLEW] = "BR SLEW", [EVI_CAL_PORTMIN] = "PORT MIN", [EVI_CAL_PORTMAX] = "PORT MAX",
+    [EVI_CAL_OUT] = "OUTPUT", [EVI_CAL_KNEE] = "KNEE", [EVI_CAL_DBLWAVE] = "DBL LFO",
+    [P_PORTON] = "PORT BTN", [P_BSRC] = "SOURCE", [P_PSRC] = "PORT CC", [P_MIDICH] = "MIDI CH",
+    [P_SPEAKER] = "SPEAKER", [P_OCTAVE] = "OCTAVE", [P_TMRET] = "RETURN",
+    [P_RVTYPE] = "TYPE", [P_RVMIX] = "MIX", [P_RVDECAY] = "DECAY", [P_RVTONE] = "TONE", [P_RVPRE] = "PRE-DLY",
+    [P_RVSIZE] = "SIZE", [P_RVMOD] = "MOD", [P_RVLOW] = "LOW END", [P_RVSHIM] = "SHIMMER",
+    [P_DLMODE] = "MODE", [P_DLMIX] = "MIX", [P_DLTIME] = "TIME", [P_DLFB] = "FEEDBACK", [P_DLDUCK] = "DUCK",
+    [P_RVBRTH] = "BY BREATH",
+};
+static const char *const RV_TYPE[WF_RV_NTYPE] = {"CLOUD", "HALL", "PLATE", "ROOM", "SHIMMER"};
+
+static wa_param_t PARAMS[P_NPARAMS];
+static evi_voice_t voice;
+static uint8_t port_btn, port_cc, psrc = 65, tm_ret;
+static float tm_ret_time = 0.3f;        /* the model's TM RET: used while RETURN is on */
+volatile wa_state_t wa_state;
+volatile wa_midi_t wa_midi_log[WA_MIDI_LOG];
+volatile uint32_t wa_midi_n;
+
+static int16_t rnd(float x) { return (int16_t)(x < 0.f ? x - 0.5f : x + 0.5f); }
+
+static void params_init(void)
+{
+    int i;
+    if (PARAMS[P_VOL].name)
+        return;
+    for (i = EVI_NPARAMS; i < P_RIG0; i++)          /* the empty slots: nothing to set, never shown */
+        PARAMS[i] = (wa_param_t){"", 0, 0, 0};
+    for (i = 0; i < EVI_NPARAMS; i++) {
+        const evi_param_info_t *e = evi_param_info(i);
+        wa_param_t *p = &PARAMS[i];
+        p->name = NAME[i];
+        if (e->kind == EVI_SWITCH)
+            p->lo = 0, p->hi = 1, p->def = rnd(e->def);
+        else if (i == P_TUNE || i == P_FINE || i == P_SCALE)
+            p->lo = rnd(e->lo), p->hi = rnd(e->hi), p->def = rnd(e->def);   /* semitones, cents */
+        else if (i == EVI_CAL_DBLWAVE)
+            p->lo = 1, p->hi = 2, p->def = 1;
+        else if (i < EVI_CAL_KF)
+            p->lo = 0, p->hi = 100, p->def = rnd(e->def * 100.f);          /* a knob: 0..100 */
+        else
+            p->lo = 0, p->hi = 1000, p->def = rnd((e->def - e->lo) / (e->hi - e->lo) * 1000.f);
+    }
+    PARAMS[P_PORTON] = (wa_param_t){NAME[P_PORTON], 0, 1, 0};
+    PARAMS[P_BSRC] = (wa_param_t){NAME[P_BSRC], 0, 128, 2};
+    PARAMS[P_PSRC] = (wa_param_t){NAME[P_PSRC], 0, 128, 65};
+    PARAMS[P_MIDICH] = (wa_param_t){NAME[P_MIDICH], 0, 16, 0};
+    PARAMS[P_SPEAKER] = (wa_param_t){NAME[P_SPEAKER], 0, WA_SPK_N - 1, WA_SPK_AUTO};
+    PARAMS[P_OCTAVE] = (wa_param_t){NAME[P_OCTAVE], -2, 2, 0};
+    PARAMS[P_TMRET] = (wa_param_t){NAME[P_TMRET], 0, 1, 0};
+    /* the effects. Hall, Mod 25, Decay 44, Mix 51 as chosen by ear (claude/fm1-effects-comparison.md); Tape at
+     * 350 ms, Feedback 45, the ducking off; the delay's Mix 0 (off) to start */
+    PARAMS[P_RVTYPE] = (wa_param_t){NAME[P_RVTYPE], 0, WF_RV_NTYPE - 1, WF_RV_HALL};
+    PARAMS[P_RVMIX] = (wa_param_t){NAME[P_RVMIX], 0, 100, 51};
+    PARAMS[P_RVDECAY] = (wa_param_t){NAME[P_RVDECAY], 0, 100, 44};
+    PARAMS[P_RVTONE] = (wa_param_t){NAME[P_RVTONE], 0, 100, 60};
+    PARAMS[P_RVPRE] = (wa_param_t){NAME[P_RVPRE], 0, WF_PRE_MAX_MS, 20};
+    PARAMS[P_RVSIZE] = (wa_param_t){NAME[P_RVSIZE], 0, 100, 50};
+    PARAMS[P_RVMOD] = (wa_param_t){NAME[P_RVMOD], 0, 100, 25};
+    PARAMS[P_RVLOW] = (wa_param_t){NAME[P_RVLOW], -50, 50, 0};
+    PARAMS[P_RVSHIM] = (wa_param_t){NAME[P_RVSHIM], 0, 100, 50};
+    PARAMS[P_DLMODE] = (wa_param_t){NAME[P_DLMODE], 0, WA_DL_N - 1, WA_DL_TAPE};
+    PARAMS[P_DLMIX] = (wa_param_t){NAME[P_DLMIX], 0, 100, 0};
+    PARAMS[P_DLTIME] = (wa_param_t){NAME[P_DLTIME], 20, 1100, 350};   /* (the full-rate line: 1.1 s at most) */
+    PARAMS[P_DLFB] = (wa_param_t){NAME[P_DLFB], 0, 100, 45};
+    PARAMS[P_DLDUCK] = (wa_param_t){NAME[P_DLDUCK], 0, 100, 0};
+    PARAMS[P_RVBRTH] = (wa_param_t){NAME[P_RVBRTH], -100, 100, 0};
+    PARAMS[EVI_CAL_TMHP].lo = 25;                      /* TM RET: a time (RETURN turns it on and off) */
+    PARAMS[EVI_CAL_TMHP].def = 150;                    /* 0.3 s */
+}
+
+const wa_param_t *wa_param_info(int i)
+{
+    params_init();
+    return &PARAMS[i >= 0 && i < P_NPARAMS ? i : 0];
+}
+const char *wa_param_name(int i) { return wa_param_info(i)->name; }
+
+int wa_param_global(int i)
+{
+    switch (i) {
+    case P_VOL: case P_BRLEV: case P_RES: case P_SED: case P_SW_TM: case P_SW_RECT: case P_SW_SAW: case P_SW_DBL:
+    case P_TUNE: case P_PORT: case P_TMSENS:
+    case P_RVTYPE: case P_RVMIX: case P_RVDECAY: case P_RVTONE: case P_RVPRE: case P_RVSIZE: case P_RVMOD:
+    case P_RVLOW: case P_RVSHIM: case P_DLMODE: case P_DLMIX: case P_DLTIME: case P_DLFB: case P_DLDUCK:
+    case P_RVBRTH:
+        return 0;                      /* the sound: the synth box, TUNE, PORT, TM SENS and the effects */
+    case EVI_CAL_KF: case EVI_CAL_FMIN: case EVI_CAL_FSVCA: case EVI_CAL_VCALAW: case EVI_CAL_REST: case EVI_CAL_LEVOCT:
+    case EVI_CAL_DRIVE: case EVI_CAL_ASYM: case EVI_CAL_RESMAX: case EVI_CAL_RESCOMP: case EVI_CAL_RECT:
+    case EVI_CAL_TMPW: case EVI_CAL_DBLRATE: case EVI_CAL_DBLDEPTH: case EVI_CAL_DBLTRACK:
+    case EVI_CAL_DBLWAVE:
+        return 0;                      /* and the half of the model that makes it (BANK_FORMAT 3) */
+    case EVI_CAL_BRSLEW:
+        return 0;                      /* the attack (BANK_FORMAT 4) */
+    default:
+        return 1;                      /* the player and his instrument: breath, TM RANGE and RET, PORT's ends, the rig */
+    }
+}
+
+float wa_param_value(int i, int v)
+{
+    const evi_param_info_t *e = evi_param_info(i);
+    if (!e)
+        return (float)v;
+    if (e->kind == EVI_SWITCH || i == P_TUNE || i == P_FINE || i == P_SCALE || i == EVI_CAL_DBLWAVE)
+        return (float)v;
+    if (i < EVI_CAL_KF)
+        return (float)v * 0.01f;
+    return e->lo + (e->hi - e->lo) * (float)v * 0.001f;
+}
+
+/* ------------------------------------------------------------ text (no C library on the device) --- */
+static char *put_u(char *b, uint32_t v)
+{
+    char t[12];
+    int n = 0;
+    do {
+        t[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    } while (v);
+    while (n)
+        *b++ = t[--n];
+    *b = 0;
+    return b;
+}
+static char *put_s(char *b, const char *s)
+{
+    while (*s)
+        *b++ = *s++;
+    *b = 0;
+    return b;
+}
+static char *put_i(char *b, int v, int plus)
+{
+    if (v < 0)
+        *b++ = '-', v = -v;
+    else if (plus && v > 0)
+        *b++ = '+';
+    return put_u(b, (uint32_t)v);
+}
+/* x with d decimals (d 0..3) */
+static char *put_f(char *b, float x, int d)
+{
+    static const int P10[4] = {1, 10, 100, 1000};
+    int32_t q;
+    if (x < 0.f)
+        *b++ = '-', x = -x;
+    q = (int32_t)(x * (float)P10[d] + 0.5f);
+    b = put_u(b, (uint32_t)(q / P10[d]));
+    if (d) {
+        int k;
+        *b++ = '.';
+        for (k = d - 1; k >= 0; k--)
+            *b++ = (char)('0' + q / P10[k] % 10);
+        *b = 0;
+    }
+    return b;
+}
+
+void wa_param_text(int i, int v, char *t)
+{
+    const evi_param_info_t *e = evi_param_info(i);
+    t[0] = 0;
+    switch (i) {
+    case P_BRLEV: case P_SED:                       /* marked - and + either side of 12 o'clock */
+        if (v == 50) put_s(t, "0");
+        else { t[0] = v < 50 ? '-' : '+'; put_f(t + 1, (float)(v < 50 ? 50 - v : v - 50) * 0.1f, 1); }
+        return;
+    case P_VOL: case P_RES: case P_TMSENS: case P_BRZERO: case P_BRSENS:
+        put_f(t, (float)v * 0.1f, 1);               /* 0 .. 10 */
+        return;
+    case P_PORT: {                                  /* its time constant */
+        float s = wa_port_time(v);
+        if (s < 0.9995f)
+            put_s(put_u(t, (uint32_t)(s * 1000.0f + 0.5f)), " ms");
+        else
+            put_s(put_f(t, s, s < 9.95f ? 2 : 1), " s");
+        return;
+    }
+    case P_SW_TM: case P_SW_RECT: case P_SW_SAW: case P_SW_DBL:
+        put_s(t, v ? "UP" : "DOWN");
+        return;
+    case P_TUNE: put_s(put_i(t, v, 1), " st"); return;
+    case P_FINE: put_s(put_i(t, v, 1), "c"); return;
+    case P_SCALE: if (v == 0) put_s(t, "2:1"); else put_s(put_i(t, v, 1), "c"); return;   /* 2:1: equal temperament */
+    case P_TMRET: put_s(t, v ? "CENTRE" : "HOLD"); return;
+    case EVI_CAL_TMRANGE: put_s(put_f(t, wa_param_value(i, v), 1), " st"); return;
+    case EVI_CAL_KNEE:                              /* in breath steps, as the controller sends them */
+        if (v == 0) put_s(t, "OFF"); else put_u(put_s(t, "CC "), (uint32_t)(wa_param_value(i, v) * 127.0f + 0.5f));
+        return;
+    case EVI_CAL_BRSLEW: case EVI_CAL_PORTMIN:     /* ms reads better than 0.004 s */
+        put_s(put_f(t, wa_param_value(i, v) * (i == EVI_CAL_BRSLEW ? 1.0f : 1000.0f), 1), " ms");
+        return;
+    case EVI_CAL_BRCURVE: {
+        float c = wa_param_value(i, v);
+        if (c > -0.005f && c < 0.005f) put_s(t, "LIN");
+        else { t[0] = c < 0.f ? '-' : '+'; put_f(t + 1, c < 0.f ? -c * 10.f : c * 10.f, 1); }
+        return;
+    }
+    case P_PORTON: put_s(t, v ? "ON" : "OFF"); return;
+    case P_BSRC: if (v >= 128) put_s(t, "AT"); else put_u(put_s(t, "CC"), (uint32_t)v); return;
+    case P_PSRC: if (v >= 128) put_s(t, "OFF"); else put_u(put_s(t, "CC"), (uint32_t)v); return;
+    case P_MIDICH: if (v == 0) put_s(t, "OMNI"); else put_u(t, (uint32_t)v); return;
+    case P_SPEAKER: put_s(t, v == WA_SPK_ON ? "ON" : "AUTO"); return;
+    case P_OCTAVE: put_i(t, v, 1); return;
+    case P_RVTYPE: put_s(t, RV_TYPE[v >= 0 && v < WF_RV_NTYPE ? v : 0]); return;
+    case P_RVDECAY: {                               /* the reverb time, RT60 */
+        float s = wf_decay_s((float)v * 0.01f);
+        put_s(put_f(t, s, s < 9.95f ? 1 : 0), " s");
+        return;
+    }
+    case P_RVPRE: case P_DLTIME: put_s(put_u(t, (uint32_t)v), " ms"); return;
+    case EVI_CAL_DBLWAVE: put_s(t, v == 1 ? "TRI" : "SAW"); return;
+    case EVI_CAL_DBLDEPTH: case EVI_CAL_DBLTRACK:
+        put_s(put_u(t, (uint32_t)(wa_param_value(i, v) * 100.0f + 0.5f)), "%");
+        return;
+    case EVI_CAL_DRIVE: put_f(t, wa_param_value(i, v), 2); return;
+    case P_RVLOW: case P_RVBRTH: if (v == 0) put_s(t, "0"); else put_i(t, v, 1); return;
+    case P_DLMODE: put_s(t, v == WA_DL_CLEAN ? "CLEAN" : "TAPE"); return;
+    case P_DLDUCK: if (v == 0) put_s(t, "OFF"); else put_u(t, (uint32_t)v); return;
+    case P_RVMIX: case P_DLMIX: if (v == 0) put_s(t, "OFF"); else put_u(t, (uint32_t)v); return;
+    case P_RVTONE: case P_RVSIZE: case P_RVMOD: case P_RVSHIM: case P_DLFB: put_u(t, (uint32_t)v); return;
+    default: break;
+    }
+    if (e) {                                         /* the model: its value, in its unit */
+        float x = wa_param_value(i, v), a = x < 0.f ? -x : x;
+        char *b = put_f(t, x, a >= 100.f ? 0 : a >= 10.f ? 1 : a >= 1.f || e->unit[0] ? 2 : 3);
+        if (e->unit[0] == 'x' || e->unit[0] == 's')  /* "4.0x", "0.30s"; "6.0 oct", "15 Hz" */
+            put_s(b, e->unit);
+        else if (e->unit[0] && e->unit[0] != 'c')    /* (not "ct": too wide) */
+            put_s(put_s(b, " "), e->unit);
+    }
+}
+
+/* ------------------------------------------------------------ the panel's keys --- */
+#define KQ 32u
+static volatile uint32_t kq[KQ];
+static volatile uint32_t kq_w, kq_r;
+#define KQ_PANIC 0xFFFFFFFFu
+static void kq_put(uint32_t v)
+{
+    if (kq_w - kq_r >= KQ)
+        return;
+    kq[kq_w % KQ] = v;
+    __asm__ volatile("" ::: "memory");
+    kq_w++;
+}
+void wa_key(int note, int on) { kq_put((uint32_t)(note & 0x7F) | (on ? 0x100u : 0u)); }
+void wa_panic(void) { kq_put(KQ_PANIC); }
+
+/* ------------------------------------------------------------ settings --- */
+void wa_set(int k, int v)
+{
+    if (k < 0 || k >= P_NPARAMS)
+        return;
+    if (k == EVI_CAL_TMHP) {                         /* TM RET: the time; RETURN says whether */
+        tm_ret_time = wa_param_value(k, v);
+        evi_set(&voice, EVI_CAL_TMHP, tm_ret ? tm_ret_time : 0.0f);
+        return;
+    }
+    if (k < EVI_NPARAMS) {
+        evi_set(&voice, k, wa_param_value(k, v));
+        return;
+    }
+    switch (k) {
+    case P_TMRET:
+        tm_ret = v != 0;
+        evi_set(&voice, EVI_CAL_TMHP, tm_ret ? tm_ret_time : 0.0f);
+        break;
+    case P_PORTON: port_btn = v != 0; break;
+    case P_BSRC: wc_cfg.breath_src = (uint8_t)v; break;
+    case P_PSRC: psrc = (uint8_t)v; break;
+    case P_MIDICH: wc_cfg.channel = (uint8_t)v; break;
+    case P_RVTYPE: wf_cfg.rv_type = (uint8_t)v; break;
+    case P_RVMIX: wf_cfg.rv_mix = (float)v * 0.01f; break;
+    case P_RVDECAY: wf_cfg.rv_decay = (float)v * 0.01f; break;
+    case P_RVTONE: wf_cfg.rv_tone = (float)v * 0.01f; break;
+    case P_RVPRE: wf_cfg.rv_pre_ms = (float)v; break;
+    case P_RVSIZE: wf_cfg.rv_size = (float)v * 0.01f; break;
+    case P_RVMOD: wf_cfg.rv_mod = (float)v * 0.01f; break;
+    case P_RVLOW: wf_cfg.rv_low = (float)v * 0.02f; break;
+    case P_RVSHIM: wf_cfg.rv_shim = (float)v * 0.01f; break;
+    case P_DLMODE: wf_cfg.dl_mode = v == WA_DL_CLEAN ? WF_DL_DIGITAL : WF_DL_TAPE; break;
+    case P_DLMIX: wf_cfg.dl_mix = (float)v * 0.01f; break;
+    case P_DLTIME: wf_cfg.dl_ms = (float)v; break;
+    case P_DLFB: wf_cfg.dl_fb = (float)v * 0.01f; break;
+    case P_DLDUCK: wf_cfg.dl_duck = (float)v * 0.01f; break;
+    case P_RVBRTH: wf_cfg.rv_breath = (float)v * 0.01f; break;
+    default: break;
+    }
+}
+
+float wa_breath_map(float in) { return evi_breath_map(&voice, in); }
+
+float wa_port_time(int v)
+{
+    float lo = voice.p[EVI_CAL_PORTMIN], hi = voice.p[EVI_CAL_PORTMAX];
+    if (hi < lo)
+        hi = lo;
+    return lo * fm_exp2f((float)v * 0.01f * fm_log2f(hi / lo));
+}
+
+void wa_init(void)
+{
+    int i;
+    params_init();
+    wc_init();
+    /* wind_ctl as a plain MIDI front end: the voice does its own breath conditioning, portamento and TM */
+    wc_cfg.breath_curve = 0;
+    wc_cfg.bend_range = 0;
+    wc_cfg.glide = 0;
+    wc_cfg.glide_depth = 0;
+    wc_cfg.glide_src = WC_SRC_OFF;
+    wc_cfg.transpose = 0;
+    wc_cfg.tune = 0;
+    wc_cfg.key_breath = 1.0f;
+    evi_init(&voice, WV_SR);
+    wf_init();                         /* (distortion and modulation stay at Mix 0: off, no work) */
+    for (i = 0; i < P_NPARAMS; i++)
+        wa_set(i, PARAMS[i].def);
+    wa_state.top = -1;
+}
+
+static void drain(int (*midi_in)(uint32_t *pkt))
+{
+    uint32_t pkt;
+    while (kq_r != kq_w) {
+        uint32_t v = kq[kq_r % KQ];
+        kq_r++;
+        if (v == KQ_PANIC) {
+            wc_reset();
+            port_cc = 0;
+        } else {
+            wc_key((int)(v & 0x7Fu), (v & 0x100u) != 0u);
+        }
+    }
+    while (midi_in && midi_in(&pkt)) {
+        uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0xFFu, d2 = (pkt >> 24) & 0xFFu;
+        /* the portamento button from MIDI (CC65 by default: a switch, on at 64 and up) */
+        if ((st & 0xF0u) == 0xB0u && d1 == psrc && (wc_cfg.channel == 0 || wc_cfg.channel == (st & 15u) + 1u))
+            port_cc = d2 >= 64u;
+        wc_midi(st, d1, d2);
+        if ((st & 0xF0u) != 0xF0u && !((st & 0xF0u) == 0xB0u && d1 == 34u)) {   /* (not breath's LSB: noise) */
+            volatile wa_midi_t *m = &wa_midi_log[wa_midi_n % WA_MIDI_LOG];
+            m->st = (uint8_t)st, m->d1 = (uint8_t)d1, m->d2 = (uint8_t)d2;
+            wa_midi_n++;
+        }
+        wa_state.midi_seen++;
+    }
+}
+
+wa_scope_t wa_scope;
+static void scope(float ph0, const float *buf, uint32_t k)     /* ph0: the oscillator's phase before this block */
+{
+    static float pos, step, last;
+    static int at = -1;                                         /* -1: waiting for a period to start */
+    float dt = evi_state(&voice)->hz * (1.0f / WV_SR);
+    if (!wa_scope.want) {
+        at = -1;
+    } else if (dt > 0.0f) {
+        if (at < 0) {
+            pos = (1.0f - ph0) / dt;
+            step = 2.0f / (dt * (float)(WA_SCOPE_N - 1));
+            at = pos < (float)k ? 0 : -1;
+        }
+        while (at >= 0 && at < WA_SCOPE_N && pos <= (float)(k - 1)) {     /* (-1..0: from the block before's last) */
+            int i = pos < 0.0f ? -1 : (int)pos;
+            float a = i < 0 ? last : buf[i], b = buf[i + 1 < (int)k ? i + 1 : i];
+            wa_scope.y[at++] = a + (b - a) * (pos - (float)i);
+            pos += step;
+        }
+        pos -= (float)k;
+        if (at == WA_SCOPE_N) {
+            at = -1;
+            __asm__ volatile("" ::: "memory");
+            wa_scope.want = 0;
+        }
+    }
+    last = buf[k - 1];
+}
+
+void wa_render(int32_t *out, uint32_t n, uint32_t gain_q12, int (*midi_in)(uint32_t *pkt))
+{
+    float g = (float)gain_q12 * (1.0f / 4096.0f), pk = 0.0f;
+    float buf[WA_BLOCK];
+    while (n) {
+        uint32_t k = n > WA_BLOCK ? WA_BLOCK : n, i;
+        wc_out_t c;
+        const evi_state_t *s;
+        const wc_mon_t *mon;
+        float breath;
+        drain(midi_in);
+        wc_block(k, WV_SR, &c);
+        mon = wc_monitor();
+        /* a MIDI note with no breath source heard yet (a keyboard): its velocity stands in for breath (the
+         * panel's keys come at full breath from wind_ctl) */
+        breath = c.breath_in;
+        if (!mon->t_breath && mon->ch[3] != 0u)
+            breath = c.gate > 0.5f ? c.velocity : 0.0f;
+        evi_note(&voice, c.note, c.gate > 0.5f);
+        evi_breath(&voice, breath);
+        evi_tm(&voice, c.bend);
+        evi_port(&voice, port_btn || port_cc);
+        {
+            float ph0 = voice.phase;
+            evi_render(&voice, buf, k);
+            scope(ph0, buf, k);
+        }
+        for (i = 0; i < k; i++) {
+            float x = buf[i] * g;
+            int32_t q;
+            if (x > 1.f) x = 1.f;
+            if (x < -1.f) x = -1.f;
+            q = (int32_t)(x * 8388607.0f);
+            out[2 * i] = out[2 * i + 1] = q;
+        }
+        s = evi_state(&voice);
+        wf_note(s->hz, s->vca);
+        wf_breath(s->breath);
+        wf_process(out, k);            /* the delay, then the reverb; at Mix 0 the voice, bit for bit */
+        for (i = 0; i < k; i++) {
+            int32_t l = out[2 * i] < 0 ? -out[2 * i] : out[2 * i], r = out[2 * i + 1] < 0 ? -out[2 * i + 1] : out[2 * i + 1];
+            float a = (float)(l > r ? l : r) * (1.0f / 8388607.0f);
+            pk = a > pk ? a : pk;
+        }
+        wa_state.note = c.note;
+        wa_state.gate = c.gate;
+        wa_state.breath = s->breath;
+        wa_state.breath_in = breath;
+        wa_state.bend = c.bend;
+        wa_state.cutoff = s->cutoff;
+        wa_state.vca = s->vca;
+        wa_state.voice = s->peak;
+        wa_state.duty = s->duty;
+        wa_state.pitch = s->pitch;
+        wa_state.top = wc_top_note();
+        wa_state.port = port_btn || port_cc;
+        wa_state.mon = *mon;
+        out += 2 * k;
+        n -= k;
+    }
+    wa_state.level = pk;
+}

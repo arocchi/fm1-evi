@@ -1,0 +1,66 @@
+# The start-up screen: the panel powers up and hands over to the Synth page; a key, a button or breath ends it at once
+wait 100
+splash
+wait 116
+shot boot_0100.png
+wait 400
+shot boot_0500.png
+wait 800
+shot boot_1300.png
+wait 300
+shot boot_1600.png
+wait 250
+shot boot_1850.png
+expect stale 0
+# MIDI that plays nothing (active sensing, a controller) doesn't end it: still no value under the knobs
+splash
+wait 300
+midi FE 00 00
+midi B0 0B 40
+wait 200
+expect offbg100_116 0
+wait 1500
+expect stale 0
+# a key: ended, and the key plays (P02 on, its settings are the dials')
+splash
+wait 300
+key 12 down
+wait 40
+expect gate 1
+expect stale 0
+key 12 up
+wait 100
+# a button does its job too
+splash
+wait 300
+tap ENV
+wait 40
+expect title Pitch
+expect stale 0
+tap HOME
+wait 40
+# breath
+splash
+wait 300
+midi 90 45 64
+breath 0 80 60
+expect stale 0
+midi B0 02 00
+midi 80 45 00
+wait 200
+# another preset: its own settings
+turn PRESET 3
+wait 1500
+wait 200
+splash
+wait 1300
+expect offbg100_116 0
+shot boot_p04.png
+wait 700
+expect stale 0
+faultshot safe
+shot safe.png
+faultshot crash
+shot crash.png
+faultshot restarted
+shot restarted.png

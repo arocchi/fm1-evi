@@ -1,0 +1,92 @@
+# Presets saved over factory slots by an older version move to the player's own (once)
+wait 200
+spin K2 5
+wait 5000
+oldproject 5
+oldpreset 4 4 2 91
+oldpreset 20 4 2 92
+oldpreset 40 4 2 93
+playing 20
+reboot
+wait 200
+# slot 40 was in what is now the player's banks, and stays: U09; the others take the first empty
+expect preset 66
+expect name Old_P21
+expect par2 55
+turn PRESET -1
+expect name Old_P05
+expect par2 91
+expect par33 91
+turn PRESET 2
+expect preset 73
+expect name Old_P41
+expect par2 93
+turn PRESET -40
+expect preset 1
+expect par2 50
+wait 5000
+reboot
+wait 200
+turn PRESET 80
+expect preset 73
+turn PRESET -2
+expect preset 65
+# BR SLEW saved at the old default, 4 ms, by format 6 (banks: 5) comes back at 5 ms; another value is kept
+turn PRESET -80
+wait 5000
+oldproject 6
+oldslew 32 71
+oldslew 40 150
+reboot
+wait 200
+expect par33 91
+turn PRESET 35
+expect preset 65
+expect par33 91
+expect edited 0
+turn PRESET 80
+expect preset 73
+expect par33 150
+# DBL saved before DBL LFO: every sound gets TRI; DBL DPTH 0.35 is 35 %
+turn PRESET -1
+wait 5000
+olddbl 40 1
+olddbl 32 1
+reboot
+wait 200
+expect par38 1
+expect par27 350
+turn PRESET 80
+expect preset 73
+expect par38 1
+expect par27 350
+wait 5000
+olddbl 40 0
+reboot
+wait 200
+expect par38 1
+expect par27 350
+expect edited 0
+# a DBL LFO of 0 (the dropped first model), saved by the format just before it went: TRI
+wait 5000
+zerolfo 40
+reboot
+wait 200
+expect par38 1
+expect par27 350
+expect edited 0
+# the factory presets in another order (PROJ_FORMAT 9): the one being played is found again, a dropped one is P01
+turn PRESET -80
+wait 5000
+oldproject 8
+playing 8 11
+reboot
+wait 200
+expect preset 3
+expect name Steiner_Lead
+wait 5000
+oldproject 8
+playing 8 23
+reboot
+wait 200
+expect preset 1

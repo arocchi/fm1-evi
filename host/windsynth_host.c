@@ -42,7 +42,6 @@
  *                                 scope_note (the note its traces show, MIDI) scope_trail (traces it shows, 0..3)
  *                                 scope_label (text: its label on the right, "Square_40", "-" none)
  *                                 offbgY0_Y1 (pixels in rows Y0..Y1 that aren't the background); text: rtrowN
- *                                 rtoff rtdst rtmonN (the Mod and Setup views' rows, see view_route.inc)
  *                                 colX_Y (the theme's colour at pixel X,Y: 0 bg 1 panel 2 line 3 dim 4 text
  *                                 5 white 6 accent 7 accent tint 8 blue 9 blue tint, -1 none of them)
  *                                 topX_C (the top row of the middle band, 28..171, in column X that is theme
@@ -53,12 +52,19 @@
  *                                 peak_db_max peak_db_min; text, "_" a space: msg0 msg1 (the message's
  *                                 lines) knob1..knob4 (a knob's name on this page, "-" none) val1..val4 (its value as shown))
  *   scopemark                    keep the Engine page's newest scope trace (expect scope_since)
+ *   splash                       the start-up animation from its start (the scripts' boot skips it)
+ *   faultshot safe|crash|restarted   draw that screen (then shot)
  *   reboot                       re-run boot from the simulated flash (persistence test)
  *   storefail 0|1                every save fails (1) or works (0); store_tries counts from here
  *   usbrec 0|1                   a computer is recording over USB audio (1) or not (0)
  *   oldproject F                 rewrite the saved project as format F saved it (its values, then its preset)
- *   oldbank B                    rewrite saved bank B (0..3) as 0.0.20 saved it: the init sound in each slot
- *                                holding its factory preset, and no marks
+ *   oldpreset SLOT FORMAT K V    a preset saved over a factory slot by an older version, setting K at V
+ *   olddbl SLOT ON                DBL up or down as saved before DBL LFO, with DBL DPTH 0.35 on its old scale (the project too)
+ *   zerolfo SLOT                  DBL LFO 0, a value since dropped, in a preset and the project
+ *   oldslew SLOT V                BR SLEW as saved by BANK_FORMAT 5 (the project: 71)
+ *   playing SLOT                  the preset the saved project names
+ *   words W1 W2 W3 W4             the Save page's words, by number
+ *   code / import [CODE]          the sound as a preset code; one taken back
  */
 #define OM_HOST 1
 #ifndef _POSIX_C_SOURCE
@@ -175,6 +181,7 @@ int plat_store_save(uint32_t obj, const void *src, uint32_t len)
 static uint32_t cpu_pct;
 uint32_t plat_cpu_pct(void) { return cpu_pct; }
 uint32_t plat_xruns(void) { return 0; }
+uint32_t plat_midi_missed(void) { return 0; }
 static int usb_rec;                       /* usbrec 1: as if a computer were recording over USB audio */
 int plat_usb_recording(void) { return usb_rec; }
 
@@ -182,7 +189,7 @@ int plat_usb_recording(void) { return usb_rec; }
 #include "../firmware/src/app/app.h"
 #include "../firmware/src/app/project.c"
 #include "../firmware/src/app/ui.c"
-#include "../firmware/src/wind/wind_voice.h"
+
 
 /* ---------------------------------------------------------- outputs --- */
 static void png_write(const char *path)
@@ -383,8 +390,6 @@ static int find_name(const char *const *t, int n, const char *s)
 
 static int key_of(const char *s) { return atoi(s) % NKEYS; }
 
-static int16_t scope_mark[VS_N];        /* scopemark: a trace, for expect scope_since */
-
 /* a pixel as one of the theme's colours (theme_t's order: 0 bg, 1 panel, 2 line, 3 dim, 4 text, 5 white,
  * 6 accent, 7 accent tint, 8 blue, 9 blue tint), -1 none of them */
 static int theme_colour(uint16_t p)
@@ -398,12 +403,12 @@ static int theme_colour(uint16_t p)
     return -1;
 }
 
+static char code_kept[96];               /* "code" keeps one for "import" */
 static int expect(const char *what, const char *val)
 {
     int got;
     if (!strncmp(what, "msg", 3) || !strncmp(what, "knob", 4) || !strncmp(what, "val", 3) ||
-        !strcmp(what, "title") || !strcmp(what, "notename") || !strcmp(what, "scope_label") ||
-        !strncmp(what, "rt", 2)) {                /* text, "_": a space; title: the page's */
+        !strcmp(what, "title") || !strcmp(what, "notename") || !strcmp(what, "name") || !strcmp(what, "savename")) {                /* text, "_": a space; title: the page's */
                                           /* name in the header; notename: the note on the main screen */
         char want[64], txt[64];                   /* msg0, msg1: the message's lines; knobN: knob N's name; */
         const char *s;                            /* valN: its value as the screen shows it */
@@ -411,18 +416,13 @@ static int expect(const char *what, const char *val)
         for (i = 0; val[i] && i < 63; i++)
             want[i] = val[i] == '_' ? ' ' : val[i];
         want[i] = 0;
-        if (what[0] == 's') {
-            if (!vs_label(txt))
-                strcpy(txt, "-");
+        if (what[0] == 't') {
+            s = ui.saving ? "Save" : VIEW_NAME[ui.view];
+        } else if (!strcmp(what, "name")) {           /* the preset's */
+            s = preset_title(proj.preset);
+        } else if (what[0] == 's') {                  /* the one on the Save page */
+            words_name(ui.word, txt);
             s = txt;
-        } else if (what[0] == 'r') {                     /* the routing views' text (view_route.inc) */
-            s = rt_text(what, txt);
-            if (!s) {
-                printf("FAIL unknown expect %s\n", what);
-                return 1;
-            }
-        } else if (what[0] == 't') {
-            s = title_now();
         } else if (what[0] == 'n') {
             note_text((int)(wa_state.note + 0.5f + 1200.0f) - 1200, txt);
             s = txt;
@@ -431,12 +431,14 @@ static int expect(const char *what, const char *val)
         } else if (what[0] == 'v') {
             k = knob_of((atoi(what + 3) - 1) & 3);
             txt[0] = 0;
-            if (k != K_NONE)
+            if (k == K_WAVE)
+                s_cpy(txt, WAVE_SHORT[wave_now()]);
+            else if (k != K_NONE)
                 wa_param_text(k, proj.par[k], txt);
             s = k == K_NONE ? "-" : txt;
         } else {
             k = knob_of((atoi(what + 4) - 1) & 3);
-            s = k == K_NONE ? "-" : wa_param_name(k);
+            s = k == K_NONE ? "-" : k == K_WAVE ? "WAVE" : wa_param_name(k);
         }
         if (strcmp(s, want)) {
             printf("FAIL expect %s \"%s\", got \"%s\"\n", what, want, s);
@@ -453,11 +455,13 @@ static int expect(const char *what, const char *val)
         got = (int)store_writes;
     else if (!strcmp(what, "store_tries"))       /* saves tried since the last storefail, failed or not */
         got = store_tries;
-    else if (!strcmp(what, "preset"))             /* the preset, 1..64 as the screen shows it */
+    else if (!strcmp(what, "preset"))             /* the preset: 1.. the factory's, 65.. the player's */
         got = proj.preset + 1;
+    else if (!strcmp(what, "saveslot"))           /* where the Save page would save, 65.. */
+        got = ui.save_slot + 1;
     else if (!strcmp(what, "edited"))             /* the sound differs from its preset's */
         got = preset_edited();
-    else if (!strncmp(what, "par", 3))            /* parN: parameter N (wind_app.h P_*) */
+    else if (!strncmp(what, "par", 3))            /* parN: parameter N (evi_app.h P_*) */
         got = proj.par[atoi(what + 3)];
     else if (!strcmp(what, "gate"))
         got = wa_state.gate > 0.5f;
@@ -465,27 +469,17 @@ static int expect(const char *what, const char *val)
         got = wa_state.top;
     else if (!strcmp(what, "note"))               /* the pitch x 100: note, glide, bite, transpose, tune */
         got = (int)(wa_state.note * 100.0f + (wa_state.note < 0.0f ? -0.5f : 0.5f));
-    else if (!strcmp(what, "breath"))             /* these x 100 */
+    else if (!strcmp(what, "breath"))             /* these x 100: the conditioned breath, VCA, duty cycle */
         got = (int)(wa_state.breath * 100.0f + 0.5f);
-    else if (!strcmp(what, "cutoff"))
-        got = (int)(wa_state.cutoff * 100.0f + 0.5f);
-    else if (!strcmp(what, "res"))
-        got = (int)(wa_state.res * 100.0f + 0.5f);
-    else if (!strcmp(what, "amp"))
-        got = (int)(wa_state.amp * 100.0f + 0.5f);
-    else if (!strcmp(what, "morph"))
-        got = (int)(wa_state.morph * 100.0f + 0.5f);
-    else if (!strcmp(what, "timbre"))
-        got = (int)(wa_state.timbre * 100.0f + 0.5f);
-    else if (!strcmp(what, "noise"))
-        got = (int)(wa_state.noise * 100.0f + 0.5f);
-    else if (!strcmp(what, "harm"))
-        got = (int)(wa_state.harmonics * 100.0f + 0.5f);
-    else if (!strcmp(what, "aux"))
-        got = (int)(wa_state.aux * 100.0f + 0.5f);
-    else if (!strcmp(what, "lfo"))                /* -100..100 */
-        got = (int)(wa_state.lfo * 100.0f + (wa_state.lfo < 0.0f ? -0.5f : 0.5f));
-    else if (!strcmp(what, "pitch"))              /* x 100, as note, with the LFO's vibrato */
+    else if (!strcmp(what, "vca"))
+        got = (int)(wa_state.vca * 100.0f + 0.5f);
+    else if (!strcmp(what, "duty"))
+        got = (int)(wa_state.duty * 100.0f + 0.5f);
+    else if (!strcmp(what, "cutoff"))             /* Hz */
+        got = (int)(wa_state.cutoff + 0.5f);
+    else if (!strcmp(what, "port"))               /* the portamento button as the voice has it */
+        got = wa_state.port;
+    else if (!strcmp(what, "pitch"))              /* x 100: as the oscillator plays it (TM, tune, portamento) */
         got = (int)(wa_state.pitch * 100.0f + (wa_state.pitch < 0.0f ? -0.5f : 0.5f));
     else if (!strcmp(what, "level"))
         got = (int)(wa_state.level * 100.0f + 0.5f);
@@ -508,34 +502,6 @@ static int expect(const char *what, const char *val)
         uint16_t p = fb[y * 240 + x];
         got = (uint16_t)((p >> 8) | (p << 8)) == K_TEXT;
     }
-    else if (!strcmp(what, "glide"))              /* the glide time in force, ms */
-        got = (int)(wa_state.glide_ms + 0.5f);
-    else if (!strncmp(what, "ghost", 5))          /* ghostN: knob N's ghost, the x it sits at (-1: none) */
-        got = ui.ghost[(atoi(what + 5) - 1) & 3];
-    else if (!strcmp(what, "scope_period"))
-        got = (int)(vs.per * 10.0f + 0.5f);
-    else if (!strcmp(what, "scope_still"))       /* the last read against the one before */
-        got = vs.n ? vs.still : 999;
-    else if (!strcmp(what, "scope_cycle") || !strcmp(what, "scope_since")) {   /* tenths of a px, on average */
-        int i, d, c = what[6] == 'c', m = c ? VS_N / 2 : VS_N, sum = 0;
-        for (i = 0; i < m; i++) {
-            d = vs.y[0][i] - (c ? vs.y[0][i + VS_N / 2] : scope_mark[i]);
-            sum += d < 0 ? -d : d;
-        }
-        got = vs.n ? (sum * 10 + m / 2) / m : 999;   /* (999: no trace) */
-    }
-    else if (!strcmp(what, "scope_note"))
-        got = vs.note;
-    else if (!strcmp(what, "scope_trail"))
-        got = vs.n;
-    else if (!strcmp(what, "scope_height")) {
-        int i, lo = 999, hi = -999;
-        for (i = 0; vs.n && i < VS_N; i++) {
-            lo = vs.y[0][i] < lo ? vs.y[0][i] : lo;
-            hi = vs.y[0][i] > hi ? vs.y[0][i] : hi;
-        }
-        got = vs.n ? hi - lo : 0;
-    }
     else if (!strcmp(what, "litkeys"))            /* the keys lit (bit per key) */
         got = (int)lit_keys;
     else if (!strcmp(what, "dimkeys")) {          /* how many keys are lit dim */
@@ -543,8 +509,6 @@ static int expect(const char *what, const char *val)
         for (got = 0; d; d &= d - 1u)
             got++;
     }
-    else if (!strcmp(what, "stage"))              /* 1: Stage is showing */
-        got = ui.stage;
     else if (!strcmp(what, "stale")) {            /* pixels that change when the screen is drawn from scratch */
         static uint16_t was[240 * 240];
         uint32_t i;
@@ -564,7 +528,7 @@ static int expect(const char *what, const char *val)
     }
     else if (!strncmp(what, "col", 3) || !strncmp(what, "top", 3) || !strncmp(what, "bot", 3)) {
         /* colX_Y, topX_C, botX_C: the theme's colours */
-        const uint16_t tc[10] = {K_BG, K_PANEL, K_LINE, K_DIM, K_TEXT, K_WHITE, K_ACC, K_ACC_T, K_BLUE, K_BLUE_T};
+        const uint16_t *tc = &THEME->bg;
         int x = atoi(what + 3) % 240, a = strchr(what, '_') ? atoi(strchr(what, '_') + 1) : 0, y, c;
         got = -1;
         for (y = what[0] == 'c' ? a % 240 : MAIN_Y; y < (what[0] == 'c' ? a % 240 + 1 : MAIN_Y + MAIN_H); y++) {
@@ -769,8 +733,21 @@ int main(int argc, char **argv)
             usb_rec = atoi(a);
         else if (!strcmp(cmd, "expect"))
             fails += expect(a, b);
-        else if (!strcmp(cmd, "scopemark"))
-            memcpy(scope_mark, vs.y[0], sizeof scope_mark);
+        else if (!strcmp(cmd, "splash")) {
+            ui_splash();
+            ui_init();
+            ui_boot();
+        } else if (!strcmp(cmd, "faultshot")) {
+            static const uint32_t V[5] = {7u, 0x01C2A4F0u, 2u, 0u, 0x01C2A3B8u};
+            if (a[0] == 'c')
+                ui_screen_crash(V);
+            else if (a[0] == 's')
+                ui_screen_safe(V[1], 0);
+            else {
+                ui_splash();
+                ui_screen_restarted(V[1]);
+            }
+        }
         else if (!strcmp(cmd, "reboot")) {
             memset(&proj, 0, sizeof proj);
             project_forget();
@@ -786,24 +763,52 @@ int main(int argc, char **argv)
             o[8 + 2 * n] = old.preset;
             store_len[OBJ_PROJ] = 8 + 2 * n + 32;
             store_have[OBJ_PROJ] = 1;
-        } else if (!strcmp(cmd, "oldbank")) {      /* bank B as 0.0.20 wrote it: the init sound where a factory one is */
-            static bank_t o;
-            int b = atoi(a), i;
-            int16_t init[P_NPARAMS];
-            if (b < 0 || b >= NPRESETS / BANK_N || !store_have[OBJ_BANK0 + (uint32_t)b]) {
-                printf("line %d: oldbank %s: no such bank saved\n", lineno, a);
-                return 2;
+        } else if (!strcmp(cmd, "oldpreset")) {    /* SLOT FORMAT K V: saved before the player's had banks of their own */
+            int slot = 0, f = 0, k = 0, v = 0, i;
+            bank_t *o;
+            sscanf(line, "%*s %d %d %d %d", &slot, &f, &k, &v);
+            o = (bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(slot / BANK_N)];
+            if (o->format != f || !store_have[OBJ_BANK0 + (uint32_t)(slot / BANK_N)]) {
+                memset(o, 0, sizeof *o);
+                o->magic = BANK_MAGIC;
+                o->format = (uint16_t)f;
+                o->npar = P_NPARAMS;
+                for (i = 0; i < BANK_N; i++) {
+                    factory_sound(-1, o->p[i].par);
+                    o->p[i].name[0] = slot / BANK_N * BANK_N + i < 34 ? NM_FACTORY : 0;
+                }
+                store_len[OBJ_BANK0 + (uint32_t)(slot / BANK_N)] = sizeof *o;
+                store_have[OBJ_BANK0 + (uint32_t)(slot / BANK_N)] = 1;
             }
-            memcpy(&o, store[OBJ_BANK0 + (uint32_t)b], sizeof o);
-            factory_sound(-1, init);
-            for (i = 0; i < BANK_N; i++) {
-                if (o.p[i].name[0] == FAC_MARK)
-                    memcpy(o.p[i].par, init, sizeof init);
-                memset(o.p[i].name, 0, sizeof o.p[i].name);
-            }
-            o.format = 2;
-            memcpy(store[OBJ_BANK0 + (uint32_t)b], &o, sizeof o);
+            o->p[slot % BANK_N].name[0] = 0;
+            o->p[slot % BANK_N].par[k] = (int16_t)v;
             bank_at = -1;
+        } else if (!strcmp(cmd, "oldslew")) {      /* SLOT V: a preset of the player's, and the project, as BANK_FORMAT 5 had them */
+            bank_t *o = (bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(atoi(a) / BANK_N)];
+            o->format = 5;
+            o->p[atoi(a) % BANK_N].par[EVI_CAL_BRSLEW] = (int16_t)atoi(b);
+            ((project_t *)(void *)store[OBJ_PROJ])->par[EVI_CAL_BRSLEW] = 71;
+        } else if (!strcmp(cmd, "olddbl")) {       /* SLOT ON: DBL's settings as BANK_FORMAT 6 and PROJ_FORMAT 7 had them */
+            bank_t *o = (bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(atoi(a) / BANK_N)];
+            project_t *q = (project_t *)(void *)store[OBJ_PROJ];
+            int16_t *par = o->p[atoi(a) % BANK_N].par;
+            o->format = 6;
+            q->format = 7;
+            par[P_SW_DBL] = q->par[P_SW_DBL] = (int16_t)atoi(b);
+            par[EVI_CAL_DBLDEPTH] = q->par[EVI_CAL_DBLDEPTH] = 729;
+            par[EVI_CAL_DBLWAVE] = q->par[EVI_CAL_DBLWAVE] = 0;
+        } else if (!strcmp(cmd, "zerolfo")) {      /* SLOT: DBL LFO 0 in it and in the project, their formats left */
+            ((bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(atoi(a) / BANK_N)])->p[atoi(a) % BANK_N].par[EVI_CAL_DBLWAVE] = 0;
+            ((project_t *)(void *)store[OBJ_PROJ])->par[EVI_CAL_DBLWAVE] = 0;
+        } else if (!strcmp(cmd, "playing")) {      /* [FORMAT] SLOT: the preset the saved project names */
+            store[OBJ_PROJ][8 + 2 * PROJ_NPAR_OF(b[0] ? (uint32_t)atoi(a) : 5u)] = (uint8_t)atoi(b[0] ? b : a);
+        } else if (!strcmp(cmd, "words")) {        /* W1 W2 W3 W4: the Save page's words, by number */
+            ui.word[0] = (uint8_t)atoi(a), ui.word[1] = (uint8_t)atoi(b), ui.word[2] = (uint8_t)atoi(c), ui.word[3] = (uint8_t)atoi(d);
+        } else if (!strcmp(cmd, "code")) {         /* the sound as a preset code, into the test's memory */
+            project_share(code_kept);
+            printf("  code %s\n", code_kept);
+        } else if (!strcmp(cmd, "import")) {       /* the kept code, or the text given */
+            printf("  import %d\n", ui_import(a[0] ? a : code_kept));
         } else if (!strcmp(cmd, "echo"))
             printf("%s", line + 5);
         else {

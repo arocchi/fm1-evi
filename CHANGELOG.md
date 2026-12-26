@@ -1,8 +1,23 @@
 # Changelog
 
-A release is a push to `main` that changes `VERSION` to a version past 0.0.x with no tag yet. CI then makes the
-release build, tags the commit `vX.Y.Z` and publishes the GitHub Release with that version's notes,
-taken from its section below. Add the section in the same pull request as the `VERSION` change.
+A release is a push to `main` whose `VERSION` has no tag yet. The workflow then builds it, tags it and publishes the
+GitHub Release with that version's section below. `0.0.x` never releases.
+
+## 0.9.0
+
+First public release.
+
+- Synth based on the Steiner-Crumar EVI: one oscillator (sawtooth, square, rectangular or DBL), a 4-pole low-pass filter
+  based on the SSM2040, BR. LEV., RES. and S.E.D.
+- Rate, depth, LFO waveform and pitch tracking for DBL
+- 35 factory presets and 32 user presets
+- Delay and reverb
+- Presets can be shared as a QR code
+- Fixed notes that sometimes didn't sound, or got stuck, when using the MIDI IN jack
+
+---
+
+# FM-1 Windsynth's changelog, up to the fork
 
 ## 0.1.2
 

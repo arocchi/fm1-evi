@@ -1,0 +1,369 @@
+diff -ru a/firmware/src/wind/wind_fx.c b/firmware/src/wind/wind_fx.c
+--- a/firmware/src/wind/wind_fx.c	2026-12-21 16:25:38.580996987 -0800
++++ b/firmware/src/wind/wind_fx.c	2026-12-21 16:25:38.582877325 -0800
+@@ -67,10 +67,10 @@
+ } rv_type_t;
+ static const rv_type_t TYPES[WF_RV_NTYPE] = {
+     {1.00f, 8, 0.70f, 0.70f, 0.55f, 1.0f, 0.4f, 0.0f, 0.30f},     /* Cloud */
+-    {0.80f, 4, 0.70f, 0.65f, 0.50f, 0.3f, 0.5f, 0.0f, 0.33f},     /* Hall */
++    {0.80f, 4, 0.70f, 0.65f, 0.50f, 0.0f, 0.5f, 0.0f, 0.33f},     /* Hall */
+     {0.50f, 4, 0.75f, 0.70f, 0.50f, 0.0f, 0.5f, 0.0f, 0.30f},     /* Plate */
+     {0.28f, 2, 0.60f, 0.50f, 0.40f, 0.0f, 0.3f, 0.0f, 0.14f},     /* Room */
+-    {1.00f, 8, 0.70f, 0.70f, 0.55f, 0.8f, 0.4f, 1.0f, 0.30f},     /* Shimmer */
++    {1.00f, 8, 0.70f, 0.70f, 0.55f, 0.8f, 0.4f, 1.0f, 0.26f},     /* Shimmer */
+ };
+
+ static uint32_t rv_base[L_N], rv_span, rv_wp;
+@@ -135,16 +135,21 @@
+     return o.f;
+ }
+
+-static float rv_rd(int l, float d)     /* line l, d samples back */
++static float rv_rd(int l, float d)     /* line l, d samples back: 4-point Hermite, for the lines that move */
+ {
+     int32_t i = (int32_t)d;
+-    float f = d - (float)i, a, b;
++    float f = d - (float)i, m, a, b, e, c1, c2, c3;
+     uint32_t p = rv_wp + rv_base[l] + (uint32_t)i;
+-    a = h_dec(rv_buf[p & RV_MASK]);
+-    b = h_dec(rv_buf[(p + 1u) & RV_MASK]);
+-    return a + f * (b - a);
++    m = h_dec(rv_buf[(p - 1u) & RV_MASK]); a = h_dec(rv_buf[p & RV_MASK]);
++    b = h_dec(rv_buf[(p + 1u) & RV_MASK]); e = h_dec(rv_buf[(p + 2u) & RV_MASK]);
++    c1 = 0.5f * (b - m); c2 = m - 2.5f * a + 2.0f * b - 0.5f * e; c3 = 0.5f * (e - m) + 1.5f * (a - b);
++    return ((c3 * f + c2) * f + c1) * f + a;
+ }
+
++static float rv_ri(int l, uint32_t i)  /* a whole number of samples back: no interpolation, no treble lost */
++{
++    return h_dec(rv_buf[(rv_wp + rv_base[l] + i) & RV_MASK]);
++}
+ static void rv_wr(int l, float x) { rv_buf[(rv_wp + rv_base[l]) & RV_MASK] = h_enc(x); }
+
+ static float rv_ap(int l, float d, float k, float x)
+@@ -154,6 +159,12 @@
+     return z - k * w;
+ }
+
++static float rv_api(int l, uint32_t d, float k, float x)
++{
++    float z = rv_ri(l, d), w = x + k * z;
++    rv_wr(l, w);
++    return z - k * w;
++}
+ /* the shimmer's shifter: two 93 ms grains reading back at twice the speed, an octave up, crossfaded
+  * with raised-cosine windows (each fades in as the other fades out) */
+ static float shimmer(float x)
+@@ -204,7 +215,7 @@
+     rv_pre += (wf_cfg.rv_pre_ms * (SR2 / 1000.0f) - rv_pre) * 0.02f;
+     k->pre = rv_pre < 1.0f ? 1.0f : rv_pre > (float)(PRE_MAX - 2u) ? (float)(PRE_MAX - 2u) : rv_pre;
+     for (i = L_IN; i < L_N; i++)
+-        k->len[i] = LEN[i] * rv_size;
++        k->len[i] = (float)(int32_t)(LEN[i] * rv_size + 0.5f);
+     for (i = 0; i < 4; i++) {                       /* each block's gain for the reverb time, and the bass's */
+         float l = k->len[L_AP1 + i] + k->len[L_AP2 + i] + k->len[L_DL + i];
+         k->g[i] = fm_exp2f(-9.9658f * l / (rt * SR2));
+@@ -253,15 +264,15 @@
+     }
+     /* pre-delay, the input's band, the input diffusers */
+     rv_wr(L_PRE, x);
+-    x = rv_rd(L_PRE, k->pre);
++    x = rv_ri(L_PRE, (uint32_t)(k->pre + 0.5f));
+     rv_in_lp += k->in_a * (x - rv_in_lp);
+     x = rv_in_lp + sh_fb;
+     for (i = 0; i < t->nin; i++)
+-        x = rv_ap(L_IN + (int)i, k->len[L_IN + i] + k->din * ph[0][i & 3u], t->kin, x);
++        x = k->din > 0.0f ? rv_ap(L_IN + (int)i, k->len[L_IN + i] + k->din * ph[0][i & 3u], t->kin, x) : rv_api(L_IN + (int)i, (uint32_t)k->len[L_IN + i], t->kin, x);
+     x *= 0.7071f;                       /* (into four blocks, not two: the same power in all) */
+     /* the ring: each block's delay out, damped, its bass kept longer or shorter */
+     for (i = 0; i < 4; i++) {
+-        d[i] = rv_rd(L_DL + (int)i, k->len[L_DL + i]);
++        d[i] = rv_ri(L_DL + (int)i, (uint32_t)k->len[L_DL + i]);
+         rv_lp[i] += k->damp * (d[i] - rv_lp[i]);
+         rv_low[i] += k->low_a * (rv_lp[i] - rv_low[i]);
+         fb[i] = k->g[i] * rv_lp[i] + (k->glow[i] - k->g[i]) * rv_low[i];
+@@ -269,17 +280,17 @@
+     for (i = 0; i < 4; i++) {
+         float y = fb[(i + 3u) & 3u] + ((i & 1u) ? -x : x);     /* the input into every block */
+         y = rv_ap(L_AP1 + (int)i, k->len[L_AP1 + i] + k->dring * ph[1][i], -t->k1, y);
+-        y = rv_ap(L_AP2 + (int)i, k->len[L_AP2 + i], t->k2, y);
++        y = rv_api(L_AP2 + (int)i, (uint32_t)k->len[L_AP2 + i], t->k2, y);
+         a[i] = y;
+         rv_wr(L_DL + (int)i, y);
+     }
+     /* the outputs: taps all round the ring, as Dattorro's, so the tail is dense from the start and its
+      * round trip doesn't show (left and right from different points) */
+-    *l = t->out * (d[0] + rv_rd(L_DL + 0, k->len[L_DL + 0] * 0.39f) - rv_rd(L_DL + 1, k->len[L_DL + 1] * 0.63f) +
+-                 rv_rd(L_DL + 2, k->len[L_DL + 2] * 0.21f) - rv_rd(L_DL + 3, k->len[L_DL + 3] * 0.82f) +
++    *l = t->out * (d[0] + rv_ri(L_DL + 0, (uint32_t)(k->len[L_DL + 0] * 0.39f)) - rv_ri(L_DL + 1, (uint32_t)(k->len[L_DL + 1] * 0.63f)) +
++                 rv_ri(L_DL + 2, (uint32_t)(k->len[L_DL + 2] * 0.21f)) - rv_ri(L_DL + 3, (uint32_t)(k->len[L_DL + 3] * 0.82f)) +
+                  0.6f * (a[1] - a[3]));
+-    *r = t->out * (d[2] + rv_rd(L_DL + 2, k->len[L_DL + 2] * 0.43f) - rv_rd(L_DL + 3, k->len[L_DL + 3] * 0.27f) +
+-                 rv_rd(L_DL + 0, k->len[L_DL + 0] * 0.71f) - rv_rd(L_DL + 1, k->len[L_DL + 1] * 0.17f) +
++    *r = t->out * (d[2] + rv_ri(L_DL + 2, (uint32_t)(k->len[L_DL + 2] * 0.43f)) - rv_ri(L_DL + 3, (uint32_t)(k->len[L_DL + 3] * 0.27f)) +
++                 rv_ri(L_DL + 0, (uint32_t)(k->len[L_DL + 0] * 0.71f)) - rv_ri(L_DL + 1, (uint32_t)(k->len[L_DL + 1] * 0.17f)) +
+                  0.6f * (a[3] - a[0]));
+     if (k->shg > 0.0f) {                /* the tail, an octave up, back into the input: it climbs */
+         float y = 0.3f * (d[0] + d[2] - 0.6f * (a[1] + a[3]));   /* (blocks 1 and 3 take the input inverted) */
+@@ -311,45 +322,67 @@
+ typedef struct {
+     float lp_hz, hp_hz, drive, wow, flutter, slew_s;
+ } dl_mode_t;
++#ifdef WF_DL_FULL
++/* the delay at the full rate: nothing folds over, and a still echo is an exact copy */
++#define SRD (2.0f * SR2)
++#define DL_CRAWL 32.0f
++#define DL_SPREAD 397.0f                /* Tape: the right side 9 ms later */
++static const dl_mode_t MODES[WF_DL_NMODE] = {
++    {11000.0f, 100.0f, 0.0f, 0.0f, 0.0f, 0.12f},     /* Digital */
++    {3800.0f, 90.0f, 0.5f, 22.0f, 1.6f, 0.35f},     /* Tape */
++    {2400.0f, 60.0f, 1.7f, 5.0f, 0.0f, 0.20f},      /* Analog */
++    {11000.0f, 100.0f, 0.0f, 0.0f, 0.0f, 0.12f},     /* Ping-pong */
++};
++static float dl_wow2, dl_env;
++#else
++#define SRD SR2
++#define DL_CRAWL 8.0f
+ static const dl_mode_t MODES[WF_DL_NMODE] = {
+     {11000.0f, 30.0f, 0.0f, 0.0f, 0.0f, 0.12f},     /* Digital */
+     {3800.0f, 90.0f, 1.3f, 10.0f, 0.8f, 0.35f},     /* Tape */
+     {2400.0f, 60.0f, 1.7f, 2.5f, 0.0f, 0.20f},      /* Analog */
+     {11000.0f, 30.0f, 0.0f, 0.0f, 0.0f, 0.12f},     /* Ping-pong */
+ };
++#endif
+
+ static uint32_t dl_wp;
+ static float dl_t = 8000.0f, dl_lp, dl_lp2, dl_hp, dl_wow, dl_flut;
+
+ typedef struct {
+     const dl_mode_t *m;
+-    float t, lim, slew, lp_a, hp_a, fb, wow_w, flut_w;
++    float t, lim, slew, lp_a, hp_a, fb, wow_w, flut_w, env_up, env_dn;
+     int ping;
+ } dl_k_t;
+
+ static void dl_block(dl_k_t *k)
+ {
+     uint32_t mode = wf_cfg.dl_mode < WF_DL_NMODE ? wf_cfg.dl_mode : 0u;
+-    float t = wf_cfg.dl_ms * (SR2 / 1000.0f), lim = (float)(DL_N - 64u);
++    float t = wf_cfg.dl_ms * (SRD / 1000.0f), lim = (float)(DL_N - 64u);
++#ifdef WF_DL_FULL
++    if (mode == WF_DL_TAPE)
++        lim -= DL_SPREAD + 64.0f;
++#endif
+     k->m = &MODES[mode];
+     k->ping = mode == WF_DL_PINGPONG;
+     if (k->ping)
+         lim *= 0.5f;
+     k->lim = lim;
+-    k->t = t < 2.0f ? 2.0f : t > lim ? lim : t;
+-    k->slew = 1.0f - fm_expf(-1.0f / (k->m->slew_s * SR2));
+-    k->lp_a = 1.0f - fm_expf(-FM_TWO_PI * k->m->lp_hz / SR2);
+-    k->hp_a = 1.0f - fm_expf(-FM_TWO_PI * k->m->hp_hz / SR2);
++    k->t = (float)(int32_t)((t < 2.0f ? 2.0f : t > lim ? lim : t) + 0.5f);   /* a whole sample: a still delay loses no treble */
++    k->slew = 1.0f - fm_expf(-1.0f / (k->m->slew_s * SRD));
++    k->lp_a = 1.0f - fm_expf(-FM_TWO_PI * k->m->lp_hz / SRD);
++    k->hp_a = 1.0f - fm_expf(-FM_TWO_PI * k->m->hp_hz / SRD);
+     k->fb = wf_cfg.dl_fb;
+-    k->wow_w = FM_TWO_PI * 0.55f / SR2;
+-    k->flut_w = FM_TWO_PI * 7.1f / SR2;
++    k->wow_w = FM_TWO_PI * 0.55f / SRD;
++    k->env_up = 1.0f - fm_expf(-1.0f / (0.010f * SRD));
++    k->env_dn = 1.0f - fm_expf(-1.0f / (0.080f * SRD));
++    k->flut_w = FM_TWO_PI * 7.1f / SRD;
+ }
+
+ /* d is kept inside the line, so one wrap is enough. Just below 0, p + DL_N can round up to exactly
+  * DL_N; that index wraps to 0. */
+ static float dl_rd(float d)
+ {
+-    float p, f, a, b;
++    float p, f, a, b, m, e, c1, c2, c3;
+     int32_t i;
+     uint32_t j;
+     d = d < 1.0f ? 1.0f : d > (float)(DL_N - 2u) ? (float)(DL_N - 2u) : d;
+@@ -363,14 +396,22 @@
+     j = (uint32_t)i + 1u;
+     a = (float)dl_buf[i];
+     b = (float)dl_buf[j >= DL_N ? 0u : j];
+-    return (a + f * (b - a)) * (1.0f / DL_Q);
++    m = (float)dl_buf[i ? i - 1 : (int32_t)DL_N - 1];
++    e = (float)dl_buf[(j + 1u) % DL_N];
++    c1 = 0.5f * (b - m); c2 = m - 2.5f * a + 2.0f * b - 0.5f * e; c3 = 0.5f * (e - m) + 1.5f * (a - b);
++    return (((c3 * f + c2) * f + c1) * f + a) * (1.0f / DL_Q);
+ }
+
+ static void dl_sample(const dl_k_t *k, float x, float *l, float *r)
+ {
+     const dl_mode_t *m = k->m;
+-    float t, y1, y2, w;
+-    dl_t += (k->t - dl_t) * k->slew;
++    float t, y1, y2, w, g = k->t - dl_t;
++    /* the glide, then its last few samples at a steady crawl: too small a step would be lost to rounding, and
++     * the delay would stop between two samples */
++    if (g > DL_CRAWL || g < -DL_CRAWL)
++        dl_t += g * k->slew;
++    else
++        dl_t = g > 0.004f ? dl_t + 0.004f : g < -0.004f ? dl_t - 0.004f : k->t;
+     /* a switch to Ping-pong halves the longest Time: drop to it at once, as the right tap reads 2t */
+     if (dl_t > k->lim)
+         dl_t = k->lim;
+@@ -382,6 +423,13 @@
+         dl_flut = dl_flut > FM_PI ? dl_flut - FM_TWO_PI : dl_flut;
+         t += m->wow * (1.0f + fm_sinf(dl_wow)) + m->flutter * (1.0f + fm_sinf(dl_flut));
+     }
++#ifdef WF_DL_FULL
++    if (m->wow > 0.0f) {                /* a second, slower wave: the wow never quite repeats */
++        dl_wow2 += k->wow_w * 0.38f;
++        dl_wow2 = dl_wow2 > FM_PI ? dl_wow2 - FM_TWO_PI : dl_wow2;
++        t += m->wow * (1.0f + fm_sinf(dl_wow2));
++    }
++#endif
+     y1 = dl_rd(t);
+     y2 = k->ping ? dl_rd(2.0f * t) : y1;
+     /* the feedback: from the last tap, high-passed, low-passed, saturated */
+@@ -391,9 +439,24 @@
+     dl_lp += k->lp_a * (w - dl_lp);
+     dl_lp2 += k->lp_a * (dl_lp - dl_lp2);           /* 12 dB an octave */
+     w = dl_lp2 + x;
++#ifdef WF_DL_FULL
++    /* clean up to full scale, then a soft knee: a clean delay adds no harmonics of its own */
++    w = m->drive > 0.0f ? sat(w * m->drive) / m->drive : w > 1.0f ? 1.0f + sat(w - 1.0f) : w < -1.0f ? -1.0f + sat(w + 1.0f) : w;
++#else
+     w = m->drive > 0.0f ? sat(w * m->drive) / m->drive : 2.0f * sat(w * 0.5f);
++#endif
+     dl_buf[dl_wp] = q16(w * DL_Q);
+     dl_wp = dl_wp + 1u >= DL_N ? 0u : dl_wp + 1u;
++#ifdef WF_DL_FULL
++    if (m == &MODES[WF_DL_TAPE])
++        y2 = dl_rd(t + DL_SPREAD);
++    /* ducking: the echoes step back while a note sounds (in 10 ms, back within about 200 ms) */
++    g = x < 0.0f ? -x : x;
++    dl_env += (g - dl_env) * (g > dl_env ? k->env_up : k->env_dn);
++    g = 1.0f - wf_cfg.dl_duck * dl_env / (dl_env + 0.03f);
++    y1 *= g;
++    y2 *= g;
++#endif
+     *l = y1;
+     *r = y2;
+ }
+@@ -404,6 +467,9 @@
+     for (i = 0; i < DL_N; i++)
+         dl_buf[i] = 0;
+     dl_lp = dl_lp2 = dl_hp = 0.0f;
++#ifdef WF_DL_FULL
++    dl_env = 0.0f;
++#endif
+ }
+
+ /* -------------------------------------------------------- distortion --- */
+@@ -707,6 +773,15 @@
+
+ static float wet_of(float mix) { return mix >= 0.5f ? 1.0f : mix * 2.0f; }
+ static float dry_of(float mix) { return mix <= 0.5f ? 1.0f : (1.0f - mix) * 2.0f; }
++#ifdef WF_MIX_SEND
++/* the delay's and the reverb's Mix as a send: 0 off, then 50 dB in even steps over the whole knob (half a dB a
++ * step of 0..100), the dry left as it is */
++static float send_wet(float mix) { return mix <= 0.0f ? 0.0f : mix >= 1.0f ? 1.0f : fm_exp2f((mix - 1.0f) * 8.3048f); }
++static float send_dry(float mix) { (void)mix; return 1.0f; }
++#else
++#define send_wet wet_of
++#define send_dry dry_of
++#endif
+
+ static float halfband(const float *h, int c)   /* the midpoint weights about h[c] and h[c+1] */
+ {
+@@ -717,7 +792,7 @@
+ void wf_process(int32_t *lr, uint32_t n)
+ {
+     float rm = wf_cfg.rv_mix, dm = wf_cfg.dl_mix, sm = wf_cfg.ds_mix, mm = wf_cfg.mo_mix;
+-    float dw = wet_of(dm), dd = dry_of(dm), rw = wet_of(rm), rd = dry_of(rm);
++    float dw = send_wet(dm), dd = send_dry(dm), rw = send_wet(rm), rd = send_dry(rm);
+     float sw = wet_of(sm), sd = dry_of(sm), mw = wet_of(mm), md = dry_of(mm);
+     float inc_dry, inc_dw, inc_dd, inc_rw, inc_rd, inc_sw, inc_sd, inc_mw, inc_md, inc_lat, inv = 1.0f / (float)(n ? n : 1u);
+     float lat = sw > 0.0f ? 1.0f : 0.0f;
+@@ -802,22 +877,39 @@
+             g_rd += inc_rd;
+             for (j = 11; j > 0; j--)
+                 dec_x[j] = dec_x[j - 1];
++#ifdef WF_DL_FULL
++            float el = 0.0f, er = 0.0f;
++            if (dl_on)
++                dl_sample(&dk, 0.5f * (xl + xr), &el, &er);
++            dec_x[0] = 0.5f * (xl + xr) * g_dd + g_dw * 0.5f * (el + er);
++#else
+             dec_x[0] = 0.5f * (xl + xr);
++#endif
+             if (phase) {                     /* a half-rate sample: down, the effects, back up */
+                 float h = (256.0f * dec_x[5] + 150.0f * (dec_x[4] + dec_x[6]) - 25.0f * (dec_x[2] + dec_x[8]) +
+                            3.0f * (dec_x[0] + dec_x[10])) * (1.0f / 512.0f);
+-                float el = 0.0f, er = 0.0f, vl = 0.0f, vr = 0.0f, a;
++                float vl = 0.0f, vr = 0.0f, a;
++#ifdef WF_DL_FULL
++                a = h;
++#else
++                float el = 0.0f, er = 0.0f;
+                 if (dl_on)
+                     dl_sample(&dk, h, &el, &er);
+                 a = h * g_dd + g_dw * 0.5f * (el + er);
++#endif
+                 if (rv_on)
+                     rv_sample(&rk, a, &vl, &vr);
+                 for (j = 5; j > 0; j--) {
+                     up_l[j] = up_l[j - 1];
+                     up_r[j] = up_r[j - 1];
+                 }
++#ifdef WF_DL_FULL
++                up_l[0] = g_rw * vl;
++                up_r[0] = g_rw * vr;
++#else
+                 up_l[0] = g_dw * el * g_rd + g_rw * vl;
+                 up_r[0] = g_dw * er * g_rd + g_rw * vr;
++#endif
+                 yl = halfband(up_l, 2);
+                 yr = halfband(up_r, 2);
+             } else {
+@@ -825,6 +917,10 @@
+                 yr = up_r[2];
+             }
+             phase ^= 1u;
++#ifdef WF_DL_FULL
++            yl += g_dw * el * g_rd;
++            yr += g_dw * er * g_rd;
++#endif
+             yl += xl * g_dry;
+             yr += xr * g_dry;
+         } else {
+@@ -915,11 +1011,11 @@
+ float wf_dl_pass_gain(uint32_t mode, float hz)
+ {
+     const dl_mode_t *m = &MODES[mode < WF_DL_NMODE ? mode : 0u];
+-    float w = FM_TWO_PI * hz / SR2, cw = fm_cosf(w), a, c, lp2, hp2;
+-    a = 1.0f - fm_expf(-FM_TWO_PI * m->lp_hz / SR2);
++    float w = FM_TWO_PI * hz / SRD, cw = fm_cosf(w), a, c, lp2, hp2;
++    a = 1.0f - fm_expf(-FM_TWO_PI * m->lp_hz / SRD);
+     c = 1.0f - a;
+     lp2 = a * a / (1.0f - 2.0f * c * cw + c * c);                /* one low-pass pole, squared */
+-    a = 1.0f - fm_expf(-FM_TWO_PI * m->hp_hz / SR2);
++    a = 1.0f - fm_expf(-FM_TWO_PI * m->hp_hz / SRD);
+     c = 1.0f - a;
+     hp2 = c * c * (2.0f - 2.0f * cw) / (1.0f - 2.0f * c * cw + c * c);   /* x minus its low-pass */
+     return lp2 * fm_sqrtf(hp2);                                  /* (two low-pass poles, one high-pass) */
+@@ -928,5 +1024,5 @@
+ /* the longest Time a mode plays (ms): the line's, Ping-pong's half of it (its right tap reads 2t) */
+ float wf_dl_max_ms(uint32_t mode)
+ {
+-    return (float)(DL_N - 64u) * (mode == WF_DL_PINGPONG ? 0.5f : 1.0f) * (1000.0f / SR2);
++    return (float)(DL_N - 64u) * (mode == WF_DL_PINGPONG ? 0.5f : 1.0f) * (1000.0f / SRD);
+ }
+diff -ru a/firmware/src/wind/wind_fx.h b/firmware/src/wind/wind_fx.h
+--- a/firmware/src/wind/wind_fx.h	2026-12-21 16:25:38.581046802 -0800
++++ b/firmware/src/wind/wind_fx.h	2026-12-21 16:25:38.582916956 -0800
+@@ -55,6 +55,7 @@
+     float rv_shim;                     /* 0..1: how much of the tail climbs an octave (Shimmer) */
+     uint8_t dl_mode;
+     float dl_mix, dl_fb;               /* 0..1 */
++    float dl_duck;              /* 0..1: how far the echoes step back while a note sounds (WF_DL_FULL) */
+     float dl_ms;
+     uint8_t ds_type;
+     float ds_mix, ds_drive, ds_tone;   /* 0..1 */

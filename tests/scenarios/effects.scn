@@ -1,0 +1,19 @@
+# The effects after the voice, as they start: the reverb (Hall, Mix 51) on, the delay (Mix 0) off. A note's
+# reverb tail sounds after the note-off and rings out to silence; the dry note is as loud as before.
+wait 200
+midi 90 45 40
+breath 0 90 100
+wait 400
+expect level >5
+breath 90 0 30
+midi 80 45 00
+wait 200
+expect gate 0
+peakreset
+wait 300
+expect peak_db_max >-60
+expect peak_db_max <-15
+wait 6000
+peakreset
+wait 500
+expect level 0

@@ -1,110 +1,40 @@
-# Building FM-1 Windsynth
+# Building
 
-The build makes three files in `build/`:
+## The browser version and the tests
 
-| File | What |
-| --- | --- |
-| `windsynth.bin` | the firmware app |
-| `loader/ota.bin` | the update loader |
-| `windsynth.fwsc` | the installable package (app + loader) |
-
-## Prerequisites (macOS)
-
-- Python 3.9 or newer with the packages in `requirements.txt` (Pillow for the build; mido,
-  python-rtmidi and pyusb for installing and rescue):
-
-  ```
-  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-  source .venv/bin/activate         # then ./build.sh and the tools use it
-  ```
-
-  Pillow without its raqm layout library (Pillow 11 on Python 3.9, for one) works: the fonts'
-  digits are then given equal widths by `gen_font.py` itself.
-- Docker Desktop. The JieLi toolchain is Linux x86-64 only; the build runs each tool in a
-  `linux/amd64` `debian:bookworm-slim` container (Rosetta on Apple silicon). Keep the source
-  tree in a folder Docker can share, e.g. under `/Users`.
-- The JieLi Linux toolchain (clang 4.0.1 for pi32v2, from JieLi's package server):
-
-  ```
-  tools/get_toolchain.sh            # installs to ~/.jieli/toolchain
-  ```
-
-  Some networks block JieLi's server (`pkgman.jieliapp.com`: "Couldn't connect to server"). The
-  script then takes the same toolchain from the `enix223/build-jieli` Docker image, whose
-  [Dockerfile](https://github.com/enix223/jieli-docker-build-env) unpacks JieLi's package into
-  `/opt/jieli` (a third-party image: the build only ever runs it inside a container).
-
-- The JieLi AC79 SDK (Apache-2.0). The package uses three of its files
-  (`cpu/wl82/tools/uboot.boot`, `cfg_tool.bin`, `cfg/eq_cfg_hw.bin`); they are not part of this tree.
-
-  ```
-  git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
-      https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
-  ```
-
-  If gitee.com is blocked too, the three files are in a GitHub mirror of the same tag. The build
-  compares each one's SHA-256 with the known file and warns if one differs (the GitHub Action
-  refuses outright); check them yourself with `shasum -a 256` against `SDK_SHA256` in `tools/build.py`:
-
-  ```
-  T=AC79NN_SDK_V1.2.1_2023-12-13; D=~/fw-AC79_AIoT_SDK/cpu/wl82/tools; mkdir -p $D/cfg
-  for f in uboot.boot cfg_tool.bin cfg/eq_cfg_hw.bin; do
-      curl -fL -o $D/$f https://raw.githubusercontent.com/amitv87/fw-AC79_AIoT_SDK/$T/cpu/wl82/tools/$f
-  done
-  ```
-
-- Node.js (optional, for the web tests).
-- A C and C++ compiler for the host tests (`cc`, `c++`; `CC` and `CXX` override them). The wind voice
-  is C++ built freestanding, so it links with the C compiler and needs no C++ library.
-
-On Linux x86-64 the toolchain runs natively and Docker is not needed.
-
-## Build
+You need Python 3.9 or newer with Pillow and numpy, a C compiler, and clang with `wasm-ld` (or Emscripten). Node and
+Chrome add the browser tests.
 
 ```
-./build.sh
+pip install -r requirements.txt numpy
+tests/run_tests.sh               # everything that can run here; screenshots and audio in build/scenarios/
+web/emu/build.sh                 # build/emu/EVI.html
+web/site/build.sh                # build/site/: the project's page, with the browser version as play.html
+host/build_host.sh               # the simulator alone: build/host/windsynth_host SCRIPT OUTDIR
 ```
 
-`JIELI_TOOLCHAIN` and `AC79_SDK` override the default locations
-(`~/.jieli/toolchain`, `~/fw-AC79_AIoT_SDK`).
+## The firmware package
 
-`./build.sh --release 0.1` makes a release build; the package is `build/windsynth-0.1.fwsc`.
-
-On macOS with podman instead of Docker, put a `docker` script that runs `exec podman "$@"` first
-on your PATH. `OM_JOBS` (default 4) limits parallel compiles: a podman machine drops
-connections when many containers start at once.
-
-Build option: `OM_CDC=1` adds Felucca's USB serial function (off by default: one plain
-MIDI interface).
-
-The build also generates `build/gen/` (the font). It fails if a soft-double routine is linked
-(a `double` crept in) and checks the image, RAM and pool sizes.
-
-## Tests
+On Linux x86-64, with [pi32v2-llvm](https://github.com/jvitkauskas/pi32v2-llvm), an open clang and linker for the FM-1's CPU.
+`tools/get_open_toolchain.sh` downloads it, the three JieLi SDK files the package needs and the update loader, and checks
+each one's SHA-256:
 
 ```
-tests/run_tests.sh
+. tools/get_open_toolchain.sh ~/fm1-toolchain        # sets PI32V2_LLVM, PI32V2_LOADER and AC79_SDK
+python3 tools/build.py                               # build/windsynth.fwsc, a development build
+python3 tools/build.py --release 0.9.0               # build/evi-fm1-0.9.0.fwsc
 ```
 
-Runs, on the build machine: the maths library against libm; wind control
-(`tests/host/wind_ctl_test.c`: the MIDI parser, the channel filter, 14-bit breath and its curve, the
-note stack and legato, bend range, glide time and the mod matrix); flash storage; Felucca's update-path
-tests against `build/windsynth.fwsc` (when it exists); the browser build in Node
-(`tests/host/emu_test.mjs`: the panel's keys, a MIDI note opening with breath, the bite); and the whole
-app in the simulator (`tests/scenarios/*.scn`: breath, bite, glide, the pages, the matrix, the keys,
-the MIDI channel, the theme, saving), with its screenshots and audio in `build/scenarios/`.
+`PI32V2_LOADER` takes the update loader, the code that rewrites the flash, byte for byte from FM-1 Windsynth's 0.1.2
+release instead of compiling it. Its source is this repository's, unchanged. Keep it so unless `firmware/loader`,
+`firmware/hal`, `usb.c` or `ota.c` changes.
 
-The wind voice has its own checks: `tools/check_vendor.py` (the vendored Plaits and stmlib files match
-their hashes); `tests/host/wind_voice_test.c`, against `tests/host/wind_ref.cc` (upstream Plaits' own
-desktop build): the same sweep of notes and settings must match sample for sample, A4 must measure
-440 Hz at the FM-1's rate, and the gate, release and cutoff must behave, with
-`build/host/wind/wind_demo.wav` to listen to; and `tests/host/wind_wasm_test.mjs`, the same sweep in
-the WebAssembly build. `tools/build.py` links the voice into the firmware and fails on any C++ runtime
-need, a static constructor or a double.
+`python3 tools/check_fwsc.py build/windsynth.fwsc --app build/windsynth.bin --ref "$PI32V2_LOADER"` takes the package apart, checks every
+CRC, and shows that all but the app matches that release. `tests/fm1emu_check.sh` plays the package in
+[fm1-emu](https://github.com/joakimeriksson/fm1-emu).
 
-`host/build_host.sh` builds the simulator alone (`gen_font.py` needs Pillow; `PYTHON=` picks the
-interpreter); `build/host/windsynth_host SCRIPT OUTDIR` runs one script (the command list is at the top
-of `host/windsynth_host.c`).
+The build with JieLi's own toolchain (`build.sh`, `tools/get_toolchain.sh`), as FM-1 Windsynth uses, is still in the tree but
+is not tested for this project.
 
 ## Install
 
@@ -160,7 +90,6 @@ Before the first install, get the way back ready:
 
 ## Publishing a release
 
-CI releases: set `VERSION` to the new X.Y.Z, add its `## X.Y.Z` section to `CHANGELOG.md`, and
-merge to `main`. That run builds the release (the identity, FM-1_8XXYYZZ, is what the installer
-checks), tags the commit and publishes the GitHub Release and the site. `./build.sh --release X.Y.Z`
-makes the same release build locally.
+Set `VERSION` to the new X.Y.Z, add its `## X.Y.Z` section to `CHANGELOG.md`, and push to `main`. The workflow builds and tests
+it, tags the commit, and publishes the GitHub Release and the web page with that firmware in its installer. In the
+repository's settings, Pages must have "GitHub Actions" as its source.

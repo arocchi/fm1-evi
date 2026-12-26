@@ -1,9 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# Windsynth host tests: the maths, the platform pieces kept from Felucca / X0X / FoMni, the instrument
-# (the wind voice against upstream Plaits, wind control and the matrix, built without libm as on the
-# device), and the whole firmware app in the simulator (tests/scenarios/*.scn: breath, bite, glide,
-# pages, keys, persistence, effects, noise), with screenshots and audio in build/scenarios/.
+# EVI host tests: the maths, the platform pieces kept from Felucca / X0X / FoMni / Windsynth, the EVI
+# voice, and the whole firmware app in the simulator (tests/scenarios/*.scn), with screenshots and audio
+# in build/scenarios/.
 #   tests/run_tests.sh
 set -u
 cd "$(dirname "$0")/.."
@@ -27,50 +26,36 @@ run encoder sh -c "$CC -O2 -w -Ifirmware/hal -o $OUT/encoder_test tests/host/enc
 run uac sh -c "$CC -O2 -w -Ifirmware/src -Ifirmware/hal -o $OUT/uac_test tests/host/uac_test.c -lm && $OUT/uac_test"
 run trs sh -c "$CC -O2 -w -Ifirmware/src -Ifirmware/hal -o $OUT/trs_test tests/host/trs_test.c && $OUT/trs_test"
 run flash-ok sh -c "$CC -O2 -std=c99 -Wall -Wextra -Werror -Ifirmware/hal -o $OUT/flash_ok_test tests/host/flash_ok_test.c && $OUT/flash_ok_test"
-# the wind voice: upstream Plaits renders the reference sweep (its own desktop build); ours, freestanding
-# and linked by $CC with no -lm or C++ runtime as on the device, must match it and play in tune
-CXX="${CXX:-c++}"
-run wind sh -c "mkdir -p $OUT/wind && $CXX -O2 -ffp-contract=off -DTEST -Ifirmware/third_party/mutable -Itests/host \
-    -o $OUT/wind/wind_ref tests/host/wind_ref.cc firmware/third_party/mutable/plaits/dsp/engine2/virtual_analog_vcf_engine.cc \
-    firmware/third_party/mutable/plaits/dsp/engine/fm_engine.cc firmware/third_party/mutable/plaits/resources.cc \
-    firmware/third_party/mutable/plaits/dsp/engine2/six_op_engine.cc firmware/third_party/mutable/plaits/dsp/fm/algorithms.cc \
-    firmware/third_party/mutable/plaits/dsp/fm/dx_units.cc firmware/third_party/mutable/plaits/dsp/engine/grain_engine.cc \
-    firmware/third_party/mutable/plaits/dsp/engine/waveshaping_engine.cc firmware/third_party/mutable/plaits/dsp/engine/virtual_analog_engine.cc \
-    firmware/third_party/mutable/plaits/dsp/engine2/phase_distortion_engine.cc firmware/third_party/mutable/plaits/dsp/engine/additive_engine.cc \
-    firmware/third_party/mutable/stmlib/utils/random.cc \
-    firmware/third_party/mutable/stmlib/dsp/units.cc && \
-    for e in 0 1 2 3 4 5 6 7; do $OUT/wind/wind_ref $OUT/wind/ref_\$e.f32 \$e || exit 1; done && \
-    $CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Wdouble-promotion -Werror -Ifirmware/src -Itests/host \
-    -o $OUT/wind/wind_voice_test tests/host/wind_voice_test.c \$(sh tools/wind_cxx.sh $CXX $OUT/wind -Werror) && \
-    $OUT/wind/wind_voice_test $OUT/wind $OUT/wind"
-# wind control (MIDI, the note stack, breath, bite, glide), the matrix and the instrument; no libm
-run wind-ctl sh -c "$CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Wdouble-promotion -Werror -Ifirmware/src \
-    -o $OUT/wind/wind_ctl_test tests/host/wind_ctl_test.c firmware/src/wind/wind_ctl.c firmware/src/wind/wind_matrix.c \
-    firmware/src/wind/wind_app.c firmware/src/wind/wind_fx.c \$(sh tools/wind_cxx.sh $CXX $OUT/wind -Werror) && $OUT/wind/wind_ctl_test"
-# the effects: off is bit-exact, decay times, stereo, shimmer, echo times, Ping-pong, distortion level,
-# latency and aliasing, modulation; no libm
+# the EVI voice: tuning, silence without breath, S.E.D., resonance, the switches, TM, portamento; and the
+# core alone with -fsanitize when there is one
+run evi-core python3 tests/core/test_core.py
+SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
+if echo 'int main(void){return 0;}' | $CC $SAN -x c -o $OUT/san_probe - >/dev/null 2>&1; then
+    run evi-core-sanitized sh -c "$CC -O1 -g -std=c99 $SAN -o $OUT/evi_render_san host/evi_render.c firmware/src/evi/evi.c && \
+        $OUT/evi_render_san build/core/busy.mid $OUT/busy_san.wav res=1 dbl=1 tm=1 drive=4"
+fi
+# the voice builds freestanding, as on the device and in WebAssembly: no libm, no C library
+run evi-freestanding $CC -std=c99 -Wall -Wextra -Werror -Wdouble-promotion -ffreestanding -fno-builtin -c \
+    -o $OUT/evi_free.o firmware/src/evi/evi.c
+# the effects (Windsynth's, with docs/fm1-fx.patch and later changes, as the EVI builds them): off is bit-exact, decay times,
+# stereo, shimmer, echo times, Ping-pong, distortion, modulation, switching, the Mix as a send, the ducking;
+# no libm; and the same with the sanitizers where the compiler has them
+mkdir -p $OUT/wind
 run wind-fx sh -c "$CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Wdouble-promotion -Werror -Ifirmware/src \
     -c -o $OUT/wind/wind_fx.o firmware/src/wind/wind_fx.c && \
     $CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Werror -Ifirmware/src -o $OUT/wind/wind_fx_test \
     tests/host/wind_fx_test.c $OUT/wind/wind_fx.o && $OUT/wind/wind_fx_test"
-# the same, and the maths, with every out-of-bounds read and undefined operation an error (where the
-# compiler has the sanitizers)
-SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
 if echo 'int main(void){return 0;}' | $CC $SAN -x c -o $OUT/san_probe - >/dev/null 2>&1; then
     run wind-fx-sanitized sh -c "$CC -O1 -g -ffp-contract=off -std=c99 $SAN -Ifirmware/src -o $OUT/wind/wind_fx_san \
-        tests/host/wind_fx_test.c firmware/src/wind/wind_fx.c && $OUT/wind/wind_fx_san && \
-        $CC -O1 -g -ffp-contract=off $SAN -o $OUT/fastmath_san tests/host/fastmath_test.c -lm && $OUT/fastmath_san"
-else
-    echo "  skip wind-fx-sanitized (no -fsanitize=address,undefined)"
+        tests/host/wind_fx_test.c firmware/src/wind/wind_fx.c && $OUT/wind/wind_fx_san"
 fi
-run vendor python3 tools/check_vendor.py
-# the wind code is MPL-2.0 and builds on its own with the C library's maths, as other firmware would use it
-# (the voice both with the system's headers and freestanding, through the shim)
-run wind-mpl sh -c "python3 tools/check_wind_license.py && mkdir -p $OUT/wind-libm && \
-    for u in wind_ctl wind_matrix wind_app wind_fx; do \
-        $CC -std=c99 -Wall -Wextra -Werror -DWIND_MATH_LIBM -c -o $OUT/wind-libm/\$u.o firmware/src/wind/\$u.c || exit 1; done && \
-    $CXX -std=c++11 -Wall -Werror -DTEST -DWIND_MATH_LIBM -Ifirmware/third_party/mutable -c -o $OUT/wind-libm/wind_voice.o \
-        firmware/src/wind/wind_voice.cc && sh tools/wind_cxx.sh $CXX $OUT/wind-libm -DWIND_MATH_LIBM -Werror >/dev/null"
+# the preset renderer (tools/presets_audition.py): the whole instrument on the host, a phrase into a WAV
+run preset-render sh -c "$CC -O2 -std=c99 -Wall -Wextra -Werror -Ifirmware/src -o $OUT/preset_render host/preset_render.c \
+    firmware/src/evi/evi_app.c firmware/src/evi/evi.c firmware/src/wind/wind_ctl.c firmware/src/wind/wind_fx.c && \
+    printf '0.05 0x90 69 100\\n0.06 0xB0 2 90\\n1.0 0xB0 2 0\\n1.01 0x80 69 0\\n' > $OUT/pr.txt && \
+    $OUT/preset_render $OUT/pr.txt $OUT/pr.wav P_RVMIX=70 P_DLMIX=60 && test \$(wc -c < $OUT/pr.wav) -gt 300000"
+run wind-fx-freestanding $CC -std=c99 -Wall -Wextra -Werror -Wdouble-promotion -ffreestanding -fno-builtin -Ifirmware/src -c \
+    -o $OUT/wind/wind_fx_free.o firmware/src/wind/wind_fx.c
 run storage sh -c "$CC -O2 -o $OUT/storage_test tests/storage_test.c && $OUT/storage_test"
 # the update path, against the firmware package (Felucca's tests; needs ./build.sh)
 if [ -f build/windsynth.fwsc ]; then
@@ -92,25 +77,22 @@ else
     echo "  skip update-path tests (no build/windsynth.fwsc: run ./build.sh)"
 fi
 run host-build sh host/build_host.sh
-if command -v emcc >/dev/null 2>&1; then
-    run emu sh -c "sh web/emu/build.sh >/dev/null 2>&1 && node tests/host/emu_test.mjs build/emu/windsynth.wasm"
-    run wind-wasm node tests/host/wind_wasm_test.mjs build/emu/windsynth.wasm $OUT/wind/wind_sweep_0.f32
-    CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# the browser build (Emscripten, or plain clang for wasm32 with web/emu/libc), in Node and in headless Chrome
+if command -v node >/dev/null 2>&1; then
+    run emu sh -c "sh web/emu/build.sh >/dev/null && node tests/host/emu_test.mjs build/emu/windsynth.wasm"
+    CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
     [ -x "$CHROME" ] || CHROME="$(command -v google-chrome || command -v chromium || true)"
-    # the installer as the page ships it, against a simulated FM-1
-    run updater node tests/web/updater_test.mjs
-    if [ -n "$CHROME" ]; then
+    [ -n "$CHROME" ] || CHROME="$(node -e 'try{console.log(require("playwright").chromium.executablePath())}catch{}' 2>/dev/null)"
+    if [ -n "$CHROME" ] && [ -x "$CHROME" ]; then
         run standalone node tests/host/standalone_test.mjs "$CHROME"
-        if [ -f build/windsynth.fwsc ]; then       # the installer's buttons, end to end (needs a firmware build)
-            run installer-page node tests/web/installer_page_test.mjs "$CHROME"
-        else
-            echo "  skip installer-page (no build/windsynth.fwsc)"
-        fi
+        # the project's page: its installer against a simulated FM-1
+        run site sh web/site/build.sh
+        [ -f build/windsynth.fwsc ] && run updater node tests/web/updater_test.mjs && run installer-page node tests/web/installer_page_test.mjs "$CHROME"
     else
-        echo "  skip standalone, installer-page (no Chrome; CI runs them in its browser job)"
+        echo "  skip standalone (no Chrome)"
     fi
 else
-    echo "  skip emu, wind-wasm, updater, standalone (no emcc)"
+    echo "  skip emu, standalone (no node)"
 fi
 for s in tests/scenarios/*.scn; do
     n=$(basename "$s" .scn)

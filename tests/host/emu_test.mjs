@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The browser build in Node: boot it, play the panel's keys (key breath), expect sound and screen frames;
-// then a MIDI note with breath: silent-ish with none, brighter and louder as breath (CC2) comes in, and
-// the monitor's state (web_state) following, and the hint when breath comes on a CC that isn't Breath CC.
+// the reverb's tail ring out to silence; then a MIDI note with breath: silent with none (the EVI has no envelopes), brighter and louder as breath
+// (CC2) comes in, the monitor's state (web_state) following, the TM pad (pitch bend), and the hint when
+// breath comes on a CC that isn't Breath CC.
 import fs from "fs";
 const wasm = fs.readFileSync(process.argv[2]);
 let mem;
@@ -29,18 +30,23 @@ ex.web_keys(0);
 render(400);                                             // released
 ok(keys > 0.05 && keys < 1, `panel keys sound (peak ${keys.toFixed(3)})`);
 ok(render(20) < 0.01, "quiet after release");
+let tail = 0;                                            // the reverb (on to start): its tail rings out to nothing,
+while (tail < 80 && render(50) > 0) tail++;              // 0.145 s at a time, all of it silent
+ok(tail < 80, `the reverb's tail rings out to silence (within ${((tail + 1) * 50 * 128 / 44117.647 + 1.22).toFixed(1)} s of release)`);
 
+ex.web_midi(0xB0, 2, 0);                                 // a wind controller: breath first, at 0
 ex.web_midi(0x90, 72, 100);
 const none = render(60);
+ok(none === 0, `a note with no breath is silent (${none})`);
 ok(state()[9] === 72 && state()[1] > 0, "MIDI note 72 sounding, gate open");
 const quarter = (ex.web_midi(0xB0, 2, 40), render(60)), c40 = state()[4];
 const full = (ex.web_midi(0xB0, 2, 127), render(60)), c127 = state()[4];
 ok(none < quarter && quarter < full, `louder with breath (${none.toFixed(3)} < ${quarter.toFixed(3)} < ${full.toFixed(3)})`);
 ok(full > 0.05 && full < 1, "full breath in range");
 ok(state()[2] > 0.99 && c127 > c40, `breath ${state()[2].toFixed(2)}, cutoff opens (${c40.toFixed(2)} -> ${c127.toFixed(2)})`);
-ex.web_midi(0xE0, 0, 127);                               // bite: bend up
+ex.web_midi(0xE0, 0, 127);                               // the TM pad: bend up, TM SENS 5 of 10, range 2
 render(10);
-ok(Math.abs(state()[0] - 74) < 0.05, `bend up 2 semitones (note ${state()[0].toFixed(2)})`);
+ok(Math.abs(state()[7] - 73) < 0.05, `TM bends up a semitone (pitch ${state()[7].toFixed(2)})`);
 ok(state()[10] >= 4, `MIDI counted (${state()[10]})`);
 ex.web_midi(0x80, 72, 0);
 render(200);

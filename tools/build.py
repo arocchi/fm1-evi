@@ -41,29 +41,9 @@ CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-fu
 # build (-ffp-contract=off) computes the same samples
 FPU = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
 # the instrument's C: separate units at -O2
-O2_UNITS = ["wind/wind_ctl.c", "wind/wind_matrix.c", "wind/wind_app.c", "wind/wind_fx.c"]
-# the wind voice: C++, freestanding (no exceptions, RTTI, static constructors or libm: firmware/src/wind/
-# shim), so it links with no C++ runtime. The host and web builds use the same (tools/wind_cxx.sh)
-WIND_UNITS = ["src/wind/wind_voice.cc",
-              "third_party/mutable/plaits/dsp/engine2/virtual_analog_vcf_engine.cc",
-              "third_party/mutable/plaits/dsp/engine/fm_engine.cc",
-              "third_party/mutable/plaits/dsp/engine2/six_op_engine.cc",
-              "third_party/mutable/plaits/dsp/fm/algorithms.cc",
-              "third_party/mutable/plaits/dsp/fm/dx_units.cc",
-              "third_party/mutable/plaits/dsp/engine/grain_engine.cc",
-              "third_party/mutable/plaits/dsp/engine/waveshaping_engine.cc",
-              "third_party/mutable/plaits/dsp/engine/virtual_analog_engine.cc",
-              "third_party/mutable/plaits/dsp/engine2/phase_distortion_engine.cc",
-              "third_party/mutable/plaits/dsp/engine/additive_engine.cc",
-              "third_party/mutable/stmlib/utils/random.cc",
-              "third_party/mutable/plaits/resources.cc",
-              "third_party/mutable/stmlib/dsp/units.cc"]
-# (-fdata-sections: --gc-sections keeps only the Plaits tables an engine reads, not all of resources.cc)
-WIND_CXXFLAGS = ["-x", "c++", "-std=c++11", "-O2", "-ffunction-sections", "-fdata-sections", "-ffreestanding", "-fno-exceptions",
-                 "-fno-rtti", "-fno-threadsafe-statics", "-fno-use-cxa-atexit", "-DTEST", "-Wall",
-                 "-Ifirmware/src/wind/shim", "-Ifirmware/third_party/mutable", "-Ifirmware/src"]
-# the voice's entry points: linked (the build fails if the image lacks one)
-WIND_KEEP = ["wv_init", "wv_engine", "wv_slope", "wv_env", "wv_render"]
+O2_UNITS = ["wind/wind_ctl.c", "wind/wind_fx.c", "evi/evi_app.c", "evi/evi.c"]
+WIND_UNITS = []                     # (Windsynth's C++ Plaits voice: the EVI voice is C, in O2_UNITS)
+WIND_KEEP = ["evi_init", "evi_render", "wa_render"]
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)
@@ -75,6 +55,16 @@ SDK_SHA256 = {
 
 PRODUCT = "FM-1_800"                # package identity; release builds are FM-1_8XXYYZZ (see main)
 VERSION = None                      # FELUCCA_VERSION for release builds (default: firmware/src/ui.c)
+
+
+# PI32V2_LLVM=DIR: build with the open toolchain (jvitkauskas/pi32v2-llvm, a release unpacked in DIR) in place
+# of JieLi's closed one; no Docker. PI32V2_LOADER=PACKAGE.fwsc: take the update loader, the part that rewrites
+# the flash, byte for byte from a package known to install (its source must be this tree's) instead of
+# compiling it: Windsynth's release for ours.
+LLVM = os.environ.get("PI32V2_LLVM")
+LOADER_FROM = os.environ.get("PI32V2_LOADER")
+LLVM_TOOLS = {"pi32v2/bin/clang": "clang", "pi32v2/bin/ld": "ld.lld", "common/bin/objcopy": "llvm-objcopy",
+              "common/bin/objdump": "llvm-objdump"}
 
 
 def toolchain():
@@ -127,7 +117,13 @@ def tc(tool, *args):
     rel = [str(Path(a).resolve().relative_to(SRC)) if isinstance(a, Path) else a for a in args]
     if tool == "cc":                # the toolchain's cc wrapper needs python3; call clang directly
         tool, rel = "pi32v2/bin/clang", ["-target", "pi32v2", *rel]
-    if use_docker():
+    if LLVM:
+        rel = [a for a in rel if a != "-mfprev1"]       # JieLi's option: ac791n implies it
+        rel = ["-mcpu=ac791n" if a == "-mcpu=r3" else a for a in rel]
+        if tool.endswith("/ld"):        # the compiler's helpers (64-bit divide, ...), as JieLi's ld finds its own
+            rel += [str(next(Path(LLVM).glob("lib/clang/*/lib/pi32v2/libclang_rt.builtins.a")).resolve())]
+        cmd = [str((Path(LLVM) / "bin" / LLVM_TOOLS[tool]).absolute()), *rel]
+    elif use_docker():
         cmd = ["docker", "exec", "-w", "/work", builder(), f"/opt/jieli/{tool}", *rel]
     else:
         cmd = [str(toolchain() / tool), *rel]
@@ -190,6 +186,14 @@ def ldr_wrap(image):
 
 def build_loader():
     LDR.mkdir(parents=True, exist_ok=True)
+    if LOADER_FROM:
+        import check_fwsc
+        ota, crc_ok = check_fwsc.unpack(LOADER_FROM)["files"]["ota.bin"]
+        if not crc_ok or b"FELUCCA-LOADER-1" not in ota:
+            raise SystemExit(f"loader: {LOADER_FROM} has no sound Felucca update loader")
+        (LDR / "ota.bin").write_bytes(ota)
+        print(f"loader: ota.bin {len(ota)} B, from {LOADER_FROM}")
+        return ota
     src = FW / "loader"
     flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src"]
     tc_all(("cc", "-c", src / "crt0_ldr.S", "-o", LDR / "crt0_ldr.o"),
@@ -304,9 +308,9 @@ def check(img, syms, dis, rt):
                 errors.append(f"reference to ROM address {val:#010x}")
     missing = [k for k in WIND_KEEP if not re.search(r"\s" + k + r"$", syms, re.M)]
     if missing:
-        errors.append(f"wind voice not linked: {missing}")
+        errors.append(f"EVI voice not linked: {missing}")
     else:
-        notes.append("wind voice linked, no C++ runtime")
+        notes.append("EVI voice linked")
     if len(img) > APP_SLOT:
         errors.append(f"image {len(img)} B exceeds the app slot")
     # the FPU is single precision; a soft-double routine in the image means a double crept in
@@ -389,7 +393,7 @@ def main():
             raise SystemExit(f"--release {a.release}: use X.Y[.Z][-suffix], up to two digits each")
         PRODUCT = "FM-1_8%02d%02d%02d" % (int(m[1]), int(m[2]), int(m[3] or 0))
         VERSION = a.release.upper() if "BETA" in a.release.upper() else a.release.upper() + " BETA"
-        name = f"windsynth-{a.release}.fwsc"
+        name = f"evi-fm1-{a.release}.fwsc"
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:

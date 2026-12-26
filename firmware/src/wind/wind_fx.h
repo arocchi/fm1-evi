@@ -28,6 +28,19 @@
  * Mix (each): 0 dry, 50 dry and wet at full level, 100 wet only. At 0 the effect is off: no CPU, and the
  * output is the voice, bit for bit. Settings come from the UI (wf_cfg), the audio runs in wa_render. */
 #pragma once
+/* The EVI's build (claude/fm1-fx.patch): the delay at the full rate, and the delay's and the reverb's Mix as
+ * a send in even steps. Here, so the firmware, the host, the browser and the tests all build the same. */
+#ifndef WF_MIX_SEND
+#define WF_MIX_SEND 1
+#endif
+#ifndef WF_DL_FULL
+#define WF_DL_FULL 1
+#endif
+/* The shimmer's grains joined on whole periods of the notes in the tail (wf_note), so its octaves are in tune;
+ * 0: Windsynth's own shifter, its grains 46 ms apart whatever the note */
+#ifndef WF_SH_ALIGN
+#define WF_SH_ALIGN 1
+#endif
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -50,11 +63,13 @@ extern const char *const WF_MO_NAME[WF_MO_NTYPE];
 typedef struct {
     uint8_t rv_type;
     float rv_mix, rv_decay, rv_tone, rv_size, rv_mod;   /* 0..1 */
+    float rv_breath;                   /* -1..1: more of the reverb when soft .. when hard; 0 the same */
     float rv_low;                      /* -1..1: the bass decays faster .. slower than the rest */
     float rv_pre_ms;
     float rv_shim;                     /* 0..1: how much of the tail climbs an octave (Shimmer) */
     uint8_t dl_mode;
     float dl_mix, dl_fb;               /* 0..1 */
+    float dl_duck;              /* 0..1: how far the echoes step back while a note sounds (WF_DL_FULL) */
     float dl_ms;
     uint8_t ds_type;
     float ds_mix, ds_drive, ds_tone;   /* 0..1 */
@@ -67,6 +82,10 @@ extern volatile wf_cfg_t wf_cfg;
 void wf_init(void);
 /* in place: n stereo frames, 24-bit in int32 (the voice: L = R) */
 void wf_process(int32_t *lr, uint32_t n);
+void wf_breath(float b);               /* the breath the voice uses, 0..1, before wf_process */
+float wf_breath_send(float amt, float b);
+void wf_note(float hz, float level);   /* what the voice is playing: its pitch, how open it is (0..1); before
+                                        * wf_process. The shimmer tunes its octaves by it; never called: untuned */
 float wf_decay_s(float decay);         /* Decay 0..1 as the reverb time (RT60, s): 0.2 .. 60 */
 float wf_rate_hz(float rate);          /* the modulation's Rate 0..1 as its LFO's (Hz): 0.05 .. 10 */
 uint32_t wf_reverb_span(void);         /* the reverb's lines at their longest, in samples (tests) */

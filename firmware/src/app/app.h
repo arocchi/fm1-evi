@@ -1,35 +1,33 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Windsynth app: the project (everything that is saved) and the app's entry points. Included by the unity
+/* EVI app (from Windsynth's): the project (everything that is saved) and the app's entry points. Included by the unity
  * build after gfx.c (drawing helpers in scope) and by the host simulator. (FoMni's app.h, reshaped.) */
 #pragma once
 #include <stdint.h>
 #include "plat.h"
-#include "../wind/wind_app.h"
-#include "../wind/wind_fx.h"
-#include "../wind/wind_voice.h"
+#include "../evi/evi_app.h"
 
 #ifndef OM_VERSION                       /* a release build passes its own (tools/build.py --release) */
 #define OM_VERSION "DEV"
 #endif
-#define PROJ_MAGIC 0x444E4957u           /* "WIND": never a FiMba or FoMni project */
+#define PROJ_MAGIC 0x31495645u           /* "EVI1": never a Windsynth, FiMba or FoMni project */
 /* The format counts the settings a project holds: a newer version reads an older project's values and
  * gives the settings it lacks their defaults (its spare bytes, zeros, are never taken for settings).
  * Add a setting at the end of P_*, bump the format, and add its count here. */
-#define PROJ_FORMAT 16u                   /* 1: the first (30 settings); 2: the Engine page (33); 3: FX (45);
-                                          * 4: Glide depth (46); 5: Shimmer (47); 6: 6-op's patch (48);
-                                          * 7: Glide in ms, the least glide time (48); 8: Distortion and
-                                          * Modulation (56); 9: Noise (60); 10: Aux (61);
-                                          * 11: the LFO (67); 12: the Filter page's Breath (68);
-                                          * 13: Stage's row (69); 14: factory presets (the same values);
-                                          * 15: the Speaker (70); 16: the breath gate (71) */
-#define PROJ_NPAR_OF(f) ((f) == 1u ? 30 : (f) == 2u ? 33 : (f) == 3u ? 45 : (f) == 4u ? 46 : \
-                         (f) == 5u ? 47 : (f) == 6u || (f) == 7u ? 48 : (f) == 8u ? 56 : (f) == 9u ? 60 : (f) == 10u ? 61 : (f) == 11u ? 67 : \
-                         (f) == 12u ? 68 : (f) == 13u || (f) == 14u ? 69 : (f) == 15u ? 70 : P_NPARAMS)
+#define PROJ_FORMAT 9u                   /* 1: the first (its rig settings moved when the voice grew: not read);
+                                          * 2: the rig's settings at fixed slots from P_RIG0 (71 values);
+                                          * 3: the effects after them (85 values);
+                                          * 4: the reverb by breath;
+                                          * 5: the same values; the model's sound (DRIVE...) goes with the presets;
+                                          * 6: the same values; the player's presets apart from the factory's;
+                                          * 7: BR SLEW 5 ms where it was 4;
+                                          * 8: DBL LFO, and DBL DPTH up to 100 % (was 48);
+                                          * 9: the factory presets in another order */
+#define PROJ_NPAR_OF(f) ((f) >= 4u ? P_NPARAMS : (f) == 3u ? 85 : (f) == 2u ? 71 : 45)
 
 typedef struct {
     uint32_t magic, format;
-    int16_t par[P_NPARAMS];              /* wind_app.h P_*: the sound being played (the edit buffer) and the rig */
-    uint8_t preset;                      /* the preset it came from, 0..NPRESETS-1 */
+    int16_t par[P_NPARAMS];              /* evi_app.h P_*: the sound being played (the edit buffer) and the rig */
+    uint8_t preset;                      /* the preset it came from: a factory one, or USER0 + one of the player's */
     uint8_t rsv[31];                     /* room to grow: an older, shorter project loads (zeros here) */
 } project_t;
 
@@ -43,17 +41,28 @@ void project_apply(void);                /* every value to the engine (boot, loa
 void project_forget(void);               /* the host's restart: the preset cache dropped, as RAM is */
 #endif
 
-/* presets: NPRESETS sounds in flash, 16 to a bank object. A slot never saved holds its factory preset
- * (factory.inc), the init sound past them. */
-#define NPRESETS 64
+/* presets, by slot: the factory's from 0 (factory.inc, never written), the player's from USER0, 16 to a bank object */
+#define USER0 64
+#define NUSER 32
+#define NPRESETS 64                      /* (slots before PROJ_FORMAT 6, and the most the factory's may be) */
 #define PRESET_NPAR 112                  /* room per preset: settings to come fit without a new format */
+int preset_used(int slot);
+int preset_step(int slot, int dir);      /* the next one that holds a sound, that way; itself at an end */
+int preset_free(void);                   /* the player's first empty slot, -1: none */
 void preset_load(int slot);              /* its sound into the project, applied (the rig is kept) */
-int preset_store(int slot);              /* the project's sound into the slot: 0 = saved */
+int preset_store(int slot, const uint8_t w[4]);      /* the project's sound into a slot of the player's, named: 0 = saved */
 int preset_edited(void);                 /* 1: the sound differs from its preset's */
 void preset_peek(void);                  /* the project's preset as stored, for preset_edited (project_load) */
-const char *preset_title(int slot);      /* its factory preset's name while it holds that sound, else 0 */
+const char *preset_title(int slot);      /* its name, 0: empty (the player's: until the next call) */
+int preset_words(int slot, uint8_t w[4]);            /* the words of it, 0: it has none */
+void project_share(char *t);             /* the sound being played as a preset code (77 bytes) */
 
 void ui_init(void);
+void ui_splash(void);                   /* start-up: the first screen, before anything is loaded */
+void ui_boot(void);                     /* after ui_init: the panel powers up, then the Synth page */
+void ui_screen_safe(uint32_t pc, int starting);
+void ui_screen_crash(const uint32_t v[5]);
+void ui_screen_restarted(uint32_t pc);
 void ui_frame(void);
 void ui_input_only(void);
 #ifdef OM_HOST

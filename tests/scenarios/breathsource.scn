@@ -1,0 +1,49 @@
+# Breath as aftertouch (channel pressure): SOURCE AT on the Setup page plays from it, and the setting stays
+# where it is saved however the voice grows (a save from before format 2 resets rather than reading shifted)
+wait 200
+tap GLO
+tap GLO
+expect title Setup
+spin K1 200
+expect val1 AT
+expect par65 128
+midi 90 39 40
+wait 20
+midi D0 40 00
+wait 30
+expect breath >30
+expect level >1
+midi D0 7F 00
+wait 30
+expect breath >90
+midi D0 00 00
+wait 60
+expect level 0
+midi 80 39 00
+wait 5000
+expect dirty 0
+reboot
+wait 200
+expect par65 128
+# a format 2 save (before the effects): its settings kept, the effects at their defaults (Hall, Mix 51, Mod 25,
+# Tape, ducking off)
+oldproject 2
+reboot
+wait 200
+expect par65 128
+expect par71 1
+expect par72 51
+expect par77 25
+expect par80 0
+expect par84 0
+# a format 3 save (before the reverb by breath): it starts at 0, the rest kept
+oldproject 3
+reboot
+wait 200
+expect par65 128
+expect par85 0
+oldproject 1
+reboot
+wait 200
+expect par65 2
+expect par64 0

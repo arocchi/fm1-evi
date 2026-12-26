@@ -1,4 +1,4 @@
-# FM-1 Windsynth: notes for agents
+# EVI for FM-1: notes for agents
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md): the control spec, where things are, the code rules, and how
-to build, test and open a PR. Run `tests/run_tests.sh` before every push.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md): where things are, the rules for saved settings and presets, and what to run.
+Run `tests/run_tests.sh` before every push.

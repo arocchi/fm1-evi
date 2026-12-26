@@ -14,6 +14,7 @@ corresponding source under the same licence.
 | The EVI voice: `firmware/src/evi/evi.c`, `evi.h`. Its renderer (`host/evi_render.c`, `host/preset_render.c`), its tests (`tests/core/`), the preset tools (`tools/presets_*.py`, `tools/breath_take.py`) and the small C library for the browser build (`web/emu/libc/`). Copyright (c) 2026 Alessio Rocchi | MIT (`LICENSES/MIT.txt`) |
 | The instrument layer: `firmware/src/evi/evi_app.c`, `evi_app.h`. Adapted from FM-1 Windsynth's `wind_app`. Copyright (C) 2026 Jeff Croft and Alessio Rocchi | MPL-2.0 (`LICENSES/MPL-2.0.txt`) |
 | The pages and presets (`firmware/src/app/`, including `factory.inc`, `share.inc`, `words.inc`), `tools/preset_code.py`, the web pages (`web/site/`, `web/emu/index.html`), `tests/scenarios/` | GPL-3.0-only |
+| The plugin and the Android app: `plugin/` except `plugin/virtual-fm1/` | GPL-3.0-only |
 
 The built programs, `build/preset_render` included, combine these with GPL parts, so a program you distribute is under the GPL.
 
@@ -27,6 +28,7 @@ The built programs, `build/preset_render` included, combine these with GPL parts
 | Platform tests (`tests/host/{fastmath,encoder,uac,trs}_test.c`, `tests/{storage,ota,ldr}_test.c`, `tests/install_test.py`), the simulated FM-1 for the installer's tests (`tests/web/fake_fm1.mjs`) | FoMni / Felucca | GPL-3.0-only |
 | The scenario runner in the simulator, parts of the UI's frame | [FiMba-1](https://github.com/jadamsowers/fm1-fimba), Adam Sowers | GPL-3.0-only |
 | MIDI wind control and the effects: `firmware/src/wind/` | [FM-1 Windsynth](https://github.com/jcroft/fm1-windsynth), Copyright (C) 2026 Jeff Croft; the effects changed here (`docs/fm1-fx.patch` and later changes) | MPL-2.0 (`firmware/src/wind/LICENSE`, `LICENSES/MPL-2.0.txt`) |
+| The tool that gives each plugin instance its own state, the sample-rate converter (`plugin/virtual-fm1/`), and the Android project (`plugin/android/`), changed here | [Virtual FM-1](https://github.com/jbschooley/Virtual-FM-1), Copyright (C) 2026 Jacob Schooley | GPL-3.0-or-later |
 | The web installer's page and its tests | FM-1 Windsynth, from FoMni and Felucca | GPL-3.0-only |
 
 The MPL covers files, not whole programs: changes to those files stay under the MPL, and it allows combining them with GPL
@@ -40,6 +42,7 @@ code (section 3.3), as here.
 | Terminus (Dimitar Toshkov Zhekov), an alternative font set | SIL OFL 1.1 | `assets/fonts/ter-u*.bdf`, `assets/fonts/Terminus-LICENSE.txt` |
 | JieLi AC79 SDK: `uboot.boot`, `cfg_tool.bin`, `eq_cfg_hw.bin`, placed in every released `.fwsc` (contents unmodified; the last two are stored encrypted, as the whole app region is) | Apache-2.0 (`LICENSES/Apache-2.0.txt`) | not in this repository: <https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK> |
 | The update loader in every released `.fwsc`, taken from FM-1 Windsynth 0.1.2's release. Its source is `firmware/loader/` and the files it includes | GPL-3.0-only | see BUILDING.md |
+| JUCE 9, the framework of the plugin and the Android app. A built plugin or app is therefore also under the AGPL's terms | AGPL-3.0-only | not in this repository: <https://github.com/juce-framework/JUCE> |
 
 ## Names
 

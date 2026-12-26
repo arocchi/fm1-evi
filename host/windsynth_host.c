@@ -191,6 +191,7 @@ int plat_usb_recording(void) { return usb_rec; }
 #include "../firmware/src/app/ui.c"
 
 
+#ifndef OM_PLUGIN                        /* (plugin/core/evi_core.c has its own clock and output) */
 /* ---------------------------------------------------------- outputs --- */
 static void png_write(const char *path)
 {
@@ -321,6 +322,7 @@ static double now_ns(void)
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (double)t.tv_sec * 1e9 + (double)t.tv_nsec;
 }
+#endif /* OM_PLUGIN */
 
 static void boot(void)
 {
@@ -331,6 +333,7 @@ static void boot(void)
     ui_init();
 }
 
+#ifndef OM_PLUGIN
 static void run_ms(uint32_t ms)
 {
     static int32_t blk[512];
@@ -825,3 +828,4 @@ int main(int argc, char **argv)
     return fails ? 1 : 0;
 }
 #endif /* OM_WEB */
+#endif /* OM_PLUGIN */

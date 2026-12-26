@@ -973,6 +973,19 @@ static void wave_places(int32_t cx, int w, uint32_t fade)
     }
 }
 
+/* Mod: a source, a control with what it comes on (the Controls page's): "BITE (CC1)" */
+static void source_text(int s, char *t)
+{
+    static const int8_t CTL[WA_MS_N] = {-1, 0, -1, -1, 1, 2, 3};
+    s_cpy(t, WA_MOD_SRC[s]);
+    if (CTL[s] < 0)
+        return;
+    t += s_len(t);
+    s_cpy(t, " (");
+    wa_param_text(P_CBITE + CTL[s], proj.par[P_CBITE + CTL[s]], t + 2);
+    s_cpy(t + s_len(t), ")");
+}
+
 /* Mod: a destination or an amount whose slot is off */
 static int mod_off(int k) { return k >= P_M1SRC && k <= P_MAAMT && (k - P_M1SRC) % 3 && !proj.par[k - (k - P_M1SRC) % 3]; }
 
@@ -1117,13 +1130,16 @@ static void draw_knob(int i, int hot)
     }
     case KD_LIST: {                                 /* Mod: one of a list, with the one before and after it */
         int at = k == K_SLOT ? ui.slot : proj.par[k], n = k == K_SLOT ? WA_NMOD : wa_param_info(k)->hi + 1, off = mod_off(k), j;
+        int32_t w = k == K_SLOT ? 34 : k == P_M1SRC + 3 * ui.slot ? 66 : 50;
         text_c(cx, 2, &FONT_XS, label, K_TEXT);
-        cv_round(cx - 28, 37, 56, 20, 3, hot ? K_HOTCHIP : K_CHIP);
+        cv_round(cx - w / 2, 37, w, 20, 3, hot ? K_HOTCHIP : K_CHIP);
         for (j = -1; j <= 1; j++) {
             if (at + j < 0 || at + j >= n)
                 continue;
             if (k == K_SLOT)
                 s_cpy(t, SLOT_NAME[at + j]);
+            else if (k == P_M1SRC + 3 * ui.slot)
+                source_text(at + j, t);
             else
                 wa_param_text(k, at + j, t);
             text_c(cx, 40 + 20 * j, &FONT_XS, t, j || off ? K_DIM : hot ? K_HOT : K_TEXT);
@@ -1945,26 +1961,27 @@ static void low_mod(void)
         int d = m[1], pitch = d == WA_MD_PITCH;
         const wa_param_t *p = wa_param_info(WA_MOD_PAR[d]);
         float lo = pitch ? -100.0f * WA_MOD_PITCH_ST : (float)p->lo, hi = pitch ? -lo : (float)p->hi;
-        float rest = pitch ? 0.0f : (float)proj.par[WA_MOD_PAR[d]], now = wa_state.mod[d], k = 58.0f / (hi - lo), full, a, b;
+        float rest = pitch ? 0.0f : (float)proj.par[WA_MOD_PAR[d]], now = wa_state.mod[d], k = 42.0f / (hi - lo), full, a, b;
         char t[16];
         if (i == ui.slot)
             cv_round(6, y, 228, 19, 3, RGB(38, 39, 42));
         cv_text(10, y + 3, &FONT_XS, SLOT_NAME[i], i == ui.slot ? K_HOT : K_MID);
-        cv_text(34, y + 3, &FONT_XS, WA_MOD_SRC[m[0]], m[0] ? K_TEXT : K_DIM);
+        source_text(m[0], t);
+        cv_text(32, y + 3, &FONT_XS, t, m[0] ? K_TEXT : K_DIM);
         if (!m[0])
             continue;
-        cv_text(78, y + 3, &FONT_XS, WA_MOD_DST[d], K_TEXT);
-        cv_round(130, y + 8, 58, 3, 1, RGB(70, 71, 75));
+        cv_text(98, y + 3, &FONT_XS, WA_MOD_DST[d], K_TEXT);
+        cv_round(148, y + 8, 42, 3, 1, RGB(70, 71, 75));
         full = fm_clampf(rest + (float)m[2] * (hi - lo) * (pitch ? 0.005f : 0.01f), lo, hi);
         if (m[0] != WA_MS_NOTE) {                   /* (the note has no full) */
             a = full < rest ? full : rest, b = full < rest ? rest : full;
-            cv_rect(130 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, RGB(138, 74, 34));
+            cv_rect(148 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, RGB(138, 74, 34));
         }
         a = fm_clampf(now, lo, hi);
         b = a < rest ? rest : a, a = a < rest ? a : rest;
-        cv_rect(130 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, K_HOT);
-        cv_rect(130 + (int32_t)((rest - lo) * k), y + 5, 1, 9, K_TEXT);
-        disc(130.5f + (fm_clampf(now, lo, hi) - lo) * k, (float)y + 9.5f, 2.8f, K_HOT, 256u);
+        cv_rect(148 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, K_HOT);
+        cv_rect(148 + (int32_t)((rest - lo) * k), y + 5, 1, 9, K_TEXT);
+        disc(148.5f + (fm_clampf(now, lo, hi) - lo) * k, (float)y + 9.5f, 2.8f, K_HOT, 256u);
         if (d == WA_MD_DLMIX || d == WA_MD_RVMIX) {
             mix_db((int)(now + 0.5f), t);
         } else if (pitch) {

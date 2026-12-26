@@ -92,17 +92,17 @@ and you can pick another CC or aftertouch. Pitch bend works as the TM pad of the
 
 ### Mod matrix
 
-The Mod page (press ENV three times) lets the bite sensor, a pedal, the breath or the note change other settings. It has four slots:
-1 to 3 are saved with the preset, and ALL works on every preset. Pick a slot with KNOB 1, then set:
+The Mod page (press ENV three times) lets the bite sensor, a pedal, the breath or the note change other settings. It has six slots:
+1 to 4 are saved with the preset, and ALL1 and ALL2 work on every preset. Pick a slot with KNOB 1, then set:
 
 - **SOURCE**: BITE, BREATH, NOTE, PEDAL, AUX 1 or AUX 2. The screen shows the CC of each, like BITE (CC1). Pitch bend always goes to the TM pad.
 - **DEST**: BR. LEV., RES., S.E.D., DRIVE, pitch, VOL., DBL depth, DBL rate, delay mix, reverb mix or PORT.
 - **AMOUNT**: how far the setting moves at full bite or full breath. It can be negative. For NOTE, it is the change per octave,
   starting from C4.
 
-Each input has its own colour. On the other pages, a knob that an input is moving gets a second pointer in that colour, and
-its number shows the current value. A small mark shows how far each input can take it. If several inputs move the same knob,
-the colour changes from one to the next once a second, and stays longer on the ones that move it more.
+Each input has its own colour. On the other pages, a knob that inputs are moving shows a pie: one slice per input, dark for how
+far it can go and bright for where it is now. The number shows the current value. If several inputs move the same knob, the
+number's colour changes from one to the next once a second, and stays longer on the ones that move it more.
 
 For example, BITE to BR. LEV. at +1.0 on Growly Old Sax stops high notes from dropping an octave while you bite.
 

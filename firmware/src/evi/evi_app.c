@@ -33,6 +33,8 @@ static const char *const NAME[P_NPARAMS] = {
     [P_M2AMT] = "AMOUNT", [P_M3SRC] = "SOURCE", [P_M3DST] = "DEST", [P_M3AMT] = "AMOUNT",
     [P_CBITE] = "BITE", [P_CPEDAL] = "PEDAL", [P_CAUX1] = "AUX 1", [P_CAUX2] = "AUX 2",
     [P_MASRC] = "SOURCE", [P_MADST] = "DEST", [P_MAAMT] = "AMOUNT",
+    [P_M4SRC] = "SOURCE", [P_M4DST] = "DEST", [P_M4AMT] = "AMOUNT",
+    [P_MBSRC] = "SOURCE", [P_MBDST] = "DEST", [P_MBAMT] = "AMOUNT",
 };
 static const char *const RV_TYPE[WF_RV_NTYPE] = {"CLOUD", "HALL", "PLATE", "ROOM", "SHIMMER"};
 
@@ -41,6 +43,16 @@ const char *const WA_MOD_DST[WA_MD_N] = {"BR. LEV.", "RES.", "S.E.D.", "DRIVE", 
                                          "DLY MIX", "REV MIX", "PORT"};
 const uint8_t WA_MOD_PAR[WA_MD_N] = {P_BRLEV, P_RES, P_SED, P_DRIVE, P_TUNE, P_VOL, EVI_CAL_DBLDEPTH, EVI_CAL_DBLRATE,
                                      P_DLMIX, P_RVMIX, P_PORT};
+
+const uint8_t WA_MOD_AT[WA_NMOD] = {P_M1SRC, P_M2SRC, P_M3SRC, P_M4SRC, P_MASRC, P_MBSRC};
+int wa_mod_slot(int k)
+{
+    int i;
+    for (i = 0; i < WA_NMOD; i++)
+        if (k >= WA_MOD_AT[i] && k < WA_MOD_AT[i] + 3)
+            return i;
+    return -1;
+}
 
 static wa_param_t PARAMS[P_NPARAMS];
 static evi_voice_t voice;
@@ -99,9 +111,10 @@ static void params_init(void)
     PARAMS[P_DLDUCK] = (wa_param_t){NAME[P_DLDUCK], 0, 100, 0};
     PARAMS[P_RVBRTH] = (wa_param_t){NAME[P_RVBRTH], -100, 100, 0};
     for (i = 0; i < WA_NMOD; i++) {                    /* the mod slots: off */
-        PARAMS[P_M1SRC + 3 * i] = (wa_param_t){NAME[P_M1SRC + 3 * i], 0, WA_MS_N - 1, WA_MS_OFF};
-        PARAMS[P_M1DST + 3 * i] = (wa_param_t){NAME[P_M1DST + 3 * i], 0, WA_MD_N - 1, WA_MD_BRLEV};
-        PARAMS[P_M1AMT + 3 * i] = (wa_param_t){NAME[P_M1AMT + 3 * i], -100, 100, 0};
+        int k = WA_MOD_AT[i];
+        PARAMS[k] = (wa_param_t){NAME[k], 0, WA_MS_N - 1, WA_MS_OFF};
+        PARAMS[k + 1] = (wa_param_t){NAME[k + 1], 0, WA_MD_N - 1, WA_MD_BRLEV};
+        PARAMS[k + 2] = (wa_param_t){NAME[k + 2], -100, 100, 0};
     }
     PARAMS[P_CBITE] = (wa_param_t){NAME[P_CBITE], -1, 128, 1};           /* mod wheel, as many controllers send it */
     PARAMS[P_CPEDAL] = (wa_param_t){NAME[P_CPEDAL], -1, 128, 4};         /* MIDI's foot controller */
@@ -127,8 +140,8 @@ int wa_param_global(int i)
     case P_RVLOW: case P_RVSHIM: case P_DLMODE: case P_DLMIX: case P_DLTIME: case P_DLFB: case P_DLDUCK:
     case P_RVBRTH:
     case P_M1SRC: case P_M1DST: case P_M1AMT: case P_M2SRC: case P_M2DST: case P_M2AMT:
-    case P_M3SRC: case P_M3DST: case P_M3AMT:
-        return 0;                      /* the sound: the synth box, TUNE, PORT, TM SENS and the effects, the mod slots 1-3 */
+    case P_M3SRC: case P_M3DST: case P_M3AMT: case P_M4SRC: case P_M4DST: case P_M4AMT:
+        return 0;                      /* the sound: the synth box, TUNE, PORT, TM SENS and the effects, the mod slots 1-4 */
     case EVI_CAL_KF: case EVI_CAL_FMIN: case EVI_CAL_FSVCA: case EVI_CAL_VCALAW: case EVI_CAL_REST: case EVI_CAL_LEVOCT:
     case EVI_CAL_DRIVE: case EVI_CAL_ASYM: case EVI_CAL_RESMAX: case EVI_CAL_RESCOMP: case EVI_CAL_RECT:
     case EVI_CAL_TMPW: case EVI_CAL_DBLRATE: case EVI_CAL_DBLDEPTH: case EVI_CAL_DBLTRACK:
@@ -137,7 +150,7 @@ int wa_param_global(int i)
     case EVI_CAL_BRSLEW:
         return 0;                      /* the attack (BANK_FORMAT 4) */
     default:
-        return 1;                      /* the player and his instrument: breath, TM RANGE and RET, PORT's ends, the rig, the mod slot ALL */
+        return 1;                      /* the player and his instrument: breath, TM RANGE and RET, PORT's ends, the rig, the mod slots ALL */
     }
 }
 
@@ -230,8 +243,8 @@ void wa_param_text(int i, int v, char *t)
 {
     const evi_param_info_t *e = evi_param_info(i);
     t[0] = 0;
-    if (i >= P_M1SRC && i <= P_MAAMT) {
-        int s = (i - P_M1SRC) / 3, w = (i - P_M1SRC) % 3;
+    if (wa_mod_slot(i) >= 0) {
+        int s = wa_mod_slot(i), w = i - WA_MOD_AT[s];
         if (w == 0)
             put_s(t, WA_MOD_SRC[v >= 0 && v < WA_MS_N ? v : 0]);
         else if (w == 1)
@@ -384,18 +397,21 @@ static void mod_block(const wc_out_t *c)
     src[WA_MS_NOTE] = wc_top_note() >= 0 ? (c->note - 60.0f) * (1.0f / 12.0f) : 0.0f;
     for (d = 0; d < WA_MD_N; d++)
         sum[d] = 0.0f, use[d] = 0;
-    for (i = 0; i < WA_NMOD; i++)
+    for (i = 0; i < WA_NMOD; i++) {
+        float add = 0.0f;
         if (mod_src[i] && mod_amt[i]) {
-            sum[mod_dst[i]] += (float)mod_amt[i] * src[mod_src[i]];
+            const wa_param_t *p = &PARAMS[WA_MOD_PAR[mod_dst[i]]];
+            add = (float)mod_amt[i] * src[mod_src[i]] * (mod_dst[i] == WA_MD_PITCH ? WA_MOD_PITCH_ST : (float)(p->hi - p->lo) * 0.01f);
+            sum[mod_dst[i]] += add;
             use[mod_dst[i]] = 1;
         }
+        wa_state.slot[i] = add;
+    }
     for (d = 0; d < WA_MD_N; d++) {
-        const wa_param_t *p = &PARAMS[WA_MOD_PAR[d]];
-        float step = d == WA_MD_PITCH ? WA_MOD_PITCH_ST : (float)(p->hi - p->lo) * 0.01f;
         if (d == WA_MD_PORT)                         /* the glide strip: up to PORT's time at its full */
             use[d] |= glide5 != 0u;
         if (use[d] || on[d])
-            mod_put(d, (float)knob[d] + sum[d] * step, use[d]);
+            mod_put(d, (float)knob[d] + sum[d], use[d]);
         else
             wa_state.mod[d] = d == WA_MD_PITCH ? 0.0f : (float)knob[d];
         on[d] = use[d];
@@ -410,9 +426,9 @@ void wa_set(int k, int v)
     for (d = 0; d < WA_MD_N; d++)
         if (WA_MOD_PAR[d] == k)
             knob[d] = (int16_t)v;
-    if (k >= P_M1SRC && k <= P_MAAMT) {
-        int s = (k - P_M1SRC) / 3;
-        switch ((k - P_M1SRC) % 3) {
+    if (wa_mod_slot(k) >= 0) {
+        int s = wa_mod_slot(k);
+        switch (k - WA_MOD_AT[s]) {
         case 0: mod_src[s] = (uint8_t)(v > 0 && v < WA_MS_N ? v : 0); break;
         case 1: mod_dst[s] = (uint8_t)(v > 0 && v < WA_MD_N ? v : 0); break;
         default: mod_amt[s] = (int8_t)v; break;

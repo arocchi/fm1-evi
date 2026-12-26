@@ -10,8 +10,8 @@
 #define SHARE_BYTES2 45                /* an EVI2's */
 #define SHARE_LEN2 76
 
-static int share_mod(int k) { return k >= P_M1SRC && k <= P_M3AMT; }
-static int share_v3(const int16_t *par) { return par[P_M1SRC] || par[P_M2SRC] || par[P_M3SRC]; }
+static int share_mod(int k) { return wa_mod_slot(k) >= 0 && !wa_param_global(k); }
+static int share_v3(const int16_t *par) { return par[P_M1SRC] || par[P_M2SRC] || par[P_M3SRC] || par[P_M4SRC]; }
 
 /* a sound from before DBL LFO: its depth on the new scale (0..100 %, was 0..48), and the triangle */
 static void dbl_upgrade(int16_t *par)
@@ -39,7 +39,7 @@ static int share_bits(int k)
     int n = 0;
     if (wa_param_global(k) || !wa_param_name(k) || !wa_param_name(k)[0])
         return 0;
-    if (k == P_M1SRC || k == P_M2SRC || k == P_M3SRC)    /* (room for more sources) */
+    if (share_mod(k) && k == WA_MOD_AT[wa_mod_slot(k)])    /* (room for more sources) */
         return 3;
     while (1 << n <= p->hi - share_lo(k))
         n++;
@@ -121,6 +121,10 @@ static int share_read(const char *t, int16_t *par, uint8_t w[4])
             par[k] = (int16_t)(v > p->hi ? p->hi : v < p->lo ? p->lo : v);
         }
     }
+    for (i = 0; i < WA_NMOD; i++)                    /* a slot that is off: nothing in it */
+        if (!wa_param_global(WA_MOD_AT[i]) && !par[WA_MOD_AT[i]])
+            for (k = 1; k < 3; k++)
+                par[WA_MOD_AT[i] + k] = wa_param_info(WA_MOD_AT[i] + k)->def;
     if (old)
         dbl_upgrade(par);
     return 0;

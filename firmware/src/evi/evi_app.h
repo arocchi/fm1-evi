@@ -43,12 +43,14 @@ enum {
     P_DLTIME,                                          /* ms */
     P_DLFB, P_DLDUCK,                                  /* 0..100 */
     P_RVBRTH,                                          /* the reverb by breath: -100 more when soft .. 100 more when hard */
-    /* the mod matrix: three slots saved with each preset, and one for every preset (the rig's) */
+    /* the mod matrix: slots saved with each preset, and one for every preset (the rig's). More at the end */
     P_M1SRC, P_M1DST, P_M1AMT,
     P_M2SRC, P_M2DST, P_M2AMT,
     P_M3SRC, P_M3DST, P_M3AMT,
     P_MASRC, P_MADST, P_MAAMT,
     P_CBITE, P_CPEDAL, P_CAUX1, P_CAUX2,               /* the CC each control comes on: 0..127, 128 aftertouch, -1 off */
+    P_M4SRC, P_M4DST, P_M4AMT,                         /* a fourth slot saved with the preset, a second for every one */
+    P_MBSRC, P_MBDST, P_MBAMT,
     P_NPARAMS
 };
 #define P_NCAL (EVI_NPARAMS - EVI_CAL_KF)
@@ -68,7 +70,9 @@ float wa_param_value(int i, int v);    /* the value the voice gets */
 /* The mod matrix (the Mod page). Each slot adds amount x source to its destination's knob, and the sum is kept in
  * the knob's range. A source is 0 at rest: the controls and breath go to 1, the note counts octaves from C4 (below it, less
  * than 0). An amount is in hundredths of the knob's range (pitch: fifths of a semitone), so up to all of it. */
-#define WA_NMOD 4
+#define WA_NMOD 6                              /* 1..4 the preset's, then ALL1 and ALL2 */
+extern const uint8_t WA_MOD_AT[WA_NMOD];       /* each slot's source; its destination and amount follow */
+int wa_mod_slot(int k);                        /* the slot a setting belongs to, -1 none */
 enum { WA_MS_OFF, WA_MS_BITE, WA_MS_BREATH, WA_MS_NOTE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2, WA_MS_N };
 #define WA_NCTL 4                              /* bite, pedal, aux 1, aux 2: P_CBITE.. */
 enum { WA_MD_BRLEV, WA_MD_RES, WA_MD_SED, WA_MD_DRIVE, WA_MD_PITCH, WA_MD_VOL, WA_MD_DBLDEPTH, WA_MD_DBLRATE,
@@ -107,6 +111,7 @@ typedef struct {
     int top;                           /* the note sounding (MIDI number), -1 none yet */
     int port;                          /* the portamento button, as the voice has it */
     float mod[WA_MD_N];                /* each destination's value now, in its setting's units (pitch: semitones added) */
+    float slot[WA_NMOD];               /* what each slot adds now, in its destination's units (pitch: semitones) */
     uint8_t ctl[WA_NCTL];              /* the controls as they came, 0..127 */
     uint32_t midi_seen;
     wc_mon_t mon;

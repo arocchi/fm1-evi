@@ -125,14 +125,14 @@ static struct {
     uint8_t imported;                  /* the sound came as a code, the words with it (word[]), not saved yet */
     uint32_t midi_seen;
     uint8_t key_note[NKEYS];
-    uint8_t slot;                      /* the Mod page's: 0..2, or 3: ALL */
+    uint8_t slot;                      /* the Mod page's: 0..3, or 4, 5: ALL1, ALL2 */
 } ui;
-static const char *const SLOT_NAME[WA_NMOD] = {"1", "2", "3", "ALL"};
+static const char *const SLOT_NAME[WA_NMOD] = {"1", "2", "3", "4", "ALL1", "ALL2"};
 
 static int knob_of(int i)
 {
     int k = VIEW_KNOB[ui.view][i];
-    return ui.view == V_MOD && k != K_SLOT ? k + 3 * ui.slot : k;
+    return ui.view == V_MOD && k != K_SLOT ? WA_MOD_AT[ui.slot] + k - P_M1SRC : k;
 }
 
 static void say(const char *a, const char *b)
@@ -259,7 +259,7 @@ static void turn(int role, int k, int32_t e)
     p = wa_param_info(k);
     if (k == P_DLMODE)                 /* the delay's lever: TAPE up, CLEAN down */
         knob_set(k, e > 0 ? WA_DL_TAPE : WA_DL_CLEAN);
-    else if (k == EVI_CAL_DBLWAVE || (k >= P_M1SRC && k <= P_MAAMT && (k - P_M1SRC) % 3 != 2))   /* one detent a step */
+    else if (k == EVI_CAL_DBLWAVE || (wa_mod_slot(k) >= 0 && k != WA_MOD_AT[wa_mod_slot(k)] + 2))   /* one detent a step */
         knob_set(k, proj.par[k] + (e > 0 ? 1 : -1));
     else if (p->lo == 0 && p->hi == 1) /* a switch: a turn up puts it up, down down */
         knob_set(k, e > 0 ? 1 : 0);
@@ -912,7 +912,7 @@ static int knob_kind(int k)
     if (k == K_WAVE)
         return KD_WAVE;
     if (ui.view == V_MOD)
-        return k == K_SLOT || (k - P_M1SRC) % 3 != 2 ? KD_LIST : KD_AMOUNT;
+        return k == K_SLOT || k != WA_MOD_AT[ui.slot] + 2 ? KD_LIST : KD_AMOUNT;
     if (ui.view >= V_MODEL1 && ui.view <= V_MODEL6)
         return KD_GAUGE;
     if (k == P_BSRC)
@@ -944,16 +944,17 @@ static float knob_pos(int k)
     return p->hi > p->lo ? (float)(proj.par[k] - p->lo) / (float)(p->hi - p->lo) : 0.0f;
 }
 
-/* ---- the mod matrix on a knob: a second pointer where the setting is now, a mark where each input takes it, and
- * the number as it is now. Pointer and number share a colour: the input's, or, with several, each one's in turn, once
- * a second, for as long as its share of the move. */
+/* ---- the mod matrix on a knob: a pie from the knob's pointer to where the setting is now, a slice for each input
+ * in its colour (what adds goes one way, what takes away the other), dark as far as each can go; and the number as it
+ * is now, in the input's colour, or, with several, each one's in turn, once a second, for its share of the move. */
 typedef struct {
     int d;                             /* the destination on this knob, -1 none, or no slot moves it */
     int live;                          /* an input is moving it now */
-    float pos;                         /* where it is now, 0..1 */
-    int nmark;
-    float mark[WA_NMOD];
-    uint16_t mark_c[WA_NMOD], col;
+    int both;                          /* some add, some take away: `pos` is in neither slice's edge */
+    float own, pos;                    /* the knob, and where it is now, 0..1 */
+    int n;
+    struct { float a, b, fa, fb; uint16_t c; } pie[WA_NMOD];      /* from, to: now, and at the input's full */
+    uint16_t col;
     int16_t rgb[3];                    /* the colour, x 64, on its way to the next: -1 none yet */
     uint32_t t;
 } kmod_t;
@@ -976,34 +977,45 @@ static void kmod_step(kmod_t *m, int k)
 {
     uint32_t w[WA_MS_N] = {0}, sum = 0u, now = plat_ms(), at;
     const wa_param_t *p;
-    float end;
+    float span, x, up, down, fup, fdown;
     int i, s, n = 0;
-    m->d = -1, m->live = 0, m->nmark = 0;
+    m->d = -1, m->live = 0, m->both = 0, m->n = 0;
     for (i = 0; i < WA_MD_N; i++)
         if (WA_MOD_PAR[i] == k)
             m->d = i;
-    if (m->d < 0 || ui.view == V_MOD)
+    if (m->d < 0 || ui.view == V_MOD) {
+        m->d = -1;
         return;
+    }
     p = wa_param_info(k);
-    end = (float)proj.par[k];
+    span = 1.0f / (float)(p->hi - p->lo);
+    m->own = up = down = fup = fdown = knob_pos(k);
     for (i = 0; i < WA_NMOD; i++) {
-        const int16_t *q = &proj.par[P_M1SRC + 3 * i];
+        const int16_t *q = &proj.par[WA_MOD_AT[i]];
         if (!q[0] || !q[2] || q[1] != m->d)
             continue;
-        n++;
         w[q[0]] += (uint32_t)(q[2] < 0 ? -q[2] : q[2]) * src_now(q[0]);
-        if (q[0] == WA_MS_NOTE)                     /* (it has no full) */
-            continue;
-        end += (float)q[2] * (m->d == WA_MD_PITCH ? WA_MOD_PITCH_ST : (float)(p->hi - p->lo) * 0.01f);
-        m->mark[m->nmark] = fm_clampf((end - (float)p->lo) / (float)(p->hi - p->lo), 0.0f, 1.0f);
-        m->mark_c[m->nmark++] = src_col(q[0]);
+        m->pie[n].c = q[0] == WA_MS_NOTE ? RGB(168, 170, 176) : src_col(q[0]);     /* (not the pointer's white) */
+        x = q[0] == WA_MS_NOTE ? 0.0f               /* (it has no full) */
+                               : (float)q[2] * (m->d == WA_MD_PITCH ? WA_MOD_PITCH_ST * span : 0.01f);
+        if (x < 0.0f)
+            m->pie[n].fa = fdown, m->pie[n].fb = fdown = fm_clampf(fdown + x, 0.0f, 1.0f);
+        else
+            m->pie[n].fa = fup, m->pie[n].fb = fup = fm_clampf(fup + x, 0.0f, 1.0f);
+        x = wa_state.slot[i] * span;
+        if (x < 0.0f)
+            m->pie[n].a = down, m->pie[n].b = down = fm_clampf(down + x, 0.0f, 1.0f);
+        else
+            m->pie[n].a = up, m->pie[n].b = up = fm_clampf(up + x, 0.0f, 1.0f);
+        n++;
     }
+    m->n = n;
     if (!n) {
         m->d = -1;
         return;
     }
-    end = wa_state.mod[m->d] + (m->d == WA_MD_PITCH ? (float)proj.par[k] : 0.0f);
-    m->pos = fm_clampf((end - (float)p->lo) / (float)(p->hi - p->lo), 0.0f, 1.0f);
+    m->both = up - m->own > 0.004f && m->own - down > 0.004f;
+    m->pos = fm_clampf((wa_state.mod[m->d] + (m->d == WA_MD_PITCH ? (float)proj.par[k] : 0.0f) - (float)p->lo) * span, 0.0f, 1.0f);
     for (i = 0, n = 0, s = 0; i < WA_MS_N; i++)
         if (w[i])
             sum += w[i], n++, s = i;
@@ -1036,26 +1048,49 @@ static void kmod_step(kmod_t *m, int k)
     m->col = RGB(m->rgb[0] >> 6, m->rgb[1] >> 6, m->rgb[2] >> 6);
 }
 
-/* its marks and its pointer, over a dial or a gauge: the knob's own pointer turns grey while an input moves it */
-static void kmod_draw(const kmod_t *m, float cx, float cy, float own, float own_r, float r, float r_mark)
+/* a slice from a to b (0..1 over a knob's 270 degrees), r px */
+static void slice(float cx, float cy, float r, float a, float b, uint16_t c)
+{
+    float t = a, sa, ca, sb, cb;
+    int32_t x, y;
+    int wide;
+    if (b < a)
+        a = b, b = t;
+    if (b - a < 0.003f)
+        return;
+    wide = b - a > 180.0f / 270.0f;
+    a = (-135.0f + 270.0f * a) * (FM_PI / 180.0f), b = (-135.0f + 270.0f * b) * (FM_PI / 180.0f);
+    sa = fm_sinf(a), ca = fm_cosf(a), sb = fm_sinf(b), cb = fm_cosf(b);
+    for (y = (int32_t)(cy - r) - 1; y <= (int32_t)(cy + r) + 1; y++)
+        for (x = (int32_t)(cx - r) - 1; x <= (int32_t)(cx + r) + 1; x++) {
+            float dx = (float)x + 0.5f - cx, dy = (float)y + 0.5f - cy, in = r - fm_sqrtf(dx * dx + dy * dy);
+            float da = dx * ca + dy * sa, db = -(dx * cb + dy * sb), e;    /* px past the first edge, before the second */
+            if (in <= -0.5f)
+                continue;
+            e = wide ? (da > db ? da : db) : (da < db ? da : db);
+            blend(x, y, c, cover(e < in ? e : in));
+        }
+}
+
+/* the pie over a dial's cap, or inside a gauge; ptr: the knob's own pointer on top, 0 none (a gauge shows it round it) */
+static void kmod_draw(const kmod_t *m, float cx, float cy, float r, float ptr)
 {
     int i;
     float a;
     if (m->d < 0)
         return;
-    for (i = 0; i < m->nmark; i++) {
-        a = (-135.0f + 270.0f * m->mark[i]) * (FM_PI / 180.0f);
-        seg(cx + fm_sinf(a) * r_mark, cy - fm_cosf(a) * r_mark, cx + fm_sinf(a) * (r_mark + 1.6f),
-            cy - fm_cosf(a) * (r_mark + 1.6f), 2.4f, m->mark_c[i], 256u);
+    for (i = 0; i < m->n; i++)
+        slice(cx, cy, r, m->pie[i].fa, m->pie[i].fb, mix565(RGB(20, 21, 23), m->pie[i].c, 0.27f));
+    for (i = 0; i < m->n; i++)
+        slice(cx, cy, r, m->pie[i].a, m->pie[i].b, m->pie[i].c);
+    if (m->both) {                                  /* where they leave it */
+        a = (-135.0f + 270.0f * m->pos) * (FM_PI / 180.0f);
+        seg(cx, cy, cx + fm_sinf(a) * r, cy - fm_cosf(a) * r, 1.6f, RGB(16, 17, 18), 256u);
     }
-    if (!m->live)
-        return;
-    if (own_r > 0.0f) {
-        a = (-135.0f + 270.0f * fm_clampf(own, 0.0f, 1.0f)) * (FM_PI / 180.0f);
-        seg(cx, cy, cx + fm_sinf(a) * own_r, cy - fm_cosf(a) * own_r, 2.8f, RGB(104, 105, 109), 256u);
+    if (ptr > 0.0f) {
+        a = (-135.0f + 270.0f * m->own) * (FM_PI / 180.0f);
+        seg(cx, cy, cx + fm_sinf(a) * ptr, cy - fm_cosf(a) * ptr, 2.4f, RGB(246, 246, 244), 256u);
     }
-    a = (-135.0f + 270.0f * m->pos) * (FM_PI / 180.0f);
-    seg(cx, cy, cx + fm_sinf(a) * r, cy - fm_cosf(a) * r, 3.0f, m->col, 256u);
 }
 
 /* a setting's value now, as its number reads */
@@ -1127,7 +1162,7 @@ static void source_text(int s, char *t)
 }
 
 /* Mod: a destination or an amount whose slot is off */
-static int mod_off(int k) { return k >= P_M1SRC && k <= P_MAAMT && (k - P_M1SRC) % 3 && !proj.par[k - (k - P_M1SRC) % 3]; }
+static int mod_off(int k) { return k != K_SLOT && k != WA_MOD_AT[ui.slot] && !proj.par[WA_MOD_AT[ui.slot]]; }
 
 static void draw_knob(int i, int hot)
 {
@@ -1159,11 +1194,11 @@ static void draw_knob(int i, int hot)
             dial((float)cx, 26.0f, knob_pos(k));
             ramp((float)cx, 49.0f);
             text_c(cx, 58, &FONT_XS, label, K_TEXT);
-            kmod_draw(&kmod[i], (float)cx, 26.0f, knob_pos(k), 11.0f, 13.0f, 21.6f);
+            kmod_draw(&kmod[i], (float)cx, 26.0f, 13.4f, 11.0f);
         } else if (ui.view == V_FX) {               /* under the DELAY / REVERB brackets */
             text_c(cx, 13, &FONT_XS, label, K_TEXT);
             dial((float)cx, 46.0f, knob_pos(k));
-            kmod_draw(&kmod[i], (float)cx, 46.0f, knob_pos(k), 11.0f, 13.0f, 21.2f);
+            kmod_draw(&kmod[i], (float)cx, 46.0f, 13.4f, 11.0f);
         } else if (k == P_RVSHIM && proj.par[P_RVTYPE] != WF_RV_SHIMMER) {   /* the Shimmer type's alone */
             text_c(cx, 2, &FONT_XS, label, K_DIM);
             dial_f((float)cx, 37.0f, knob_pos(k), 90u);
@@ -1173,7 +1208,7 @@ static void draw_knob(int i, int hot)
         } else {                                    /* as the instrument prints it: legend above */
             text_c(cx, 2, &FONT_XS, label, K_TEXT);
             dial((float)cx, 37.0f, knob_pos(k));
-            kmod_draw(&kmod[i], (float)cx, 37.0f, knob_pos(k), 11.0f, 13.0f, 21.2f);
+            kmod_draw(&kmod[i], (float)cx, 37.0f, 13.4f, 11.0f);
             if (k == P_PORT) {                      /* SHORT to LONG, as the ramp the synth box uses */
                 ramp((float)cx, 61.0f);
             } else if (k == P_SCALE) {
@@ -1254,7 +1289,7 @@ static void draw_knob(int i, int hot)
             seg((float)cx + fm_sinf(a0) * 14.0f, 34.0f - fm_cosf(a0) * 14.0f, (float)cx + fm_sinf(a1) * 14.0f,
                 34.0f - fm_cosf(a1) * 14.0f, 3.6f, j < v ? col : K_TRACK, 256u);
         }
-        kmod_draw(&kmod[i], (float)cx, 34.0f, v, 0.0f, 10.0f, 17.4f);
+        kmod_draw(&kmod[i], (float)cx, 34.0f, 10.4f, 0.0f);
         text_c(cx, 52, &FONT_B, t, chip_c ? chip_c : col);
         {
             const char *src = !e || e->source[0] == '-' ? "" : e->source[0] == 'M' ? "MANUAL" : e->source[0] == 'I' ? "APPROX." : "BY EAR";
@@ -1279,7 +1314,7 @@ static void draw_knob(int i, int hot)
     }
     case KD_LIST: {                                 /* Mod: one of a list, with the one before and after it */
         int at = k == K_SLOT ? ui.slot : proj.par[k], n = k == K_SLOT ? WA_NMOD : wa_param_info(k)->hi + 1, off = mod_off(k), j;
-        int32_t w = k == K_SLOT ? 34 : k == P_M1SRC + 3 * ui.slot ? 66 : 50;
+        int32_t w = k == K_SLOT ? 34 : k == WA_MOD_AT[ui.slot] ? 66 : 50;
         text_c(cx, 2, &FONT_XS, label, K_TEXT);
         cv_round(cx - w / 2, 37, w, 20, 3, hot ? K_HOTCHIP : K_CHIP);
         for (j = -1; j <= 1; j++) {
@@ -1287,11 +1322,11 @@ static void draw_knob(int i, int hot)
                 continue;
             if (k == K_SLOT)
                 s_cpy(t, SLOT_NAME[at + j]);
-            else if (k == P_M1SRC + 3 * ui.slot)
+            else if (k == WA_MOD_AT[ui.slot])
                 source_text(at + j, t);
             else
                 wa_param_text(k, at + j, t);
-            text_c(cx, 40 + 20 * j, &FONT_XS, t, k == P_M1SRC + 3 * ui.slot && at + j ? mix565(K_BG, src_col(at + j), j ? 0.6f : 1.0f)
+            text_c(cx, 40 + 20 * j, &FONT_XS, t, k == WA_MOD_AT[ui.slot] && at + j ? mix565(K_BG, src_col(at + j), j ? 0.6f : 1.0f)
                                                  : j || off ? K_DIM : hot ? K_HOT : K_TEXT);
         }
         return;
@@ -1373,12 +1408,16 @@ static void draw_knobs(void)
         if (knob_kind(k) == KD_SOURCE)
             h = hash(h, (uint32_t)breath_fresh());
     }
-    for (i = P_M1SRC; i <= P_MAAMT; i++)
+    for (i = P_M1SRC; i < P_NPARAMS; i++)           /* (the slots, and the CCs between them) */
         h = hash(h, (uint32_t)proj.par[i]);
     for (i = 0; i < 4; i++) {
         kmod_step(&kmod[i], knob_of((int)i));
-        if (kmod[i].d >= 0 && kmod[i].live)
+        if (kmod[i].d >= 0 && kmod[i].live) {
+            int j;
             h = hash(hashf(hashf(h, wa_state.mod[kmod[i].d], 10.0f), kmod[i].pos, 8192.0f), kmod[i].col);
+            for (j = 0; j < kmod[i].n; j++)
+                h = hashf(h, kmod[i].pie[j].b, 8192.0f);
+        }
     }
     if (ui.view == V_FX || ui.view == V_FXDELAY || ui.view == V_FXREV2)   /* what these show besides their own */
         h = hash(hash(hash(h, (uint32_t)proj.par[P_DLMODE]), (uint32_t)proj.par[P_RVTYPE]),
@@ -2117,12 +2156,15 @@ static void low_vol(void)
  * source's full, the dot and the number where it is now (every slot counted) */
 static void low_mod(void)
 {
-    int i;
+    int i, j;
     cv_rect(6, 0, 228, 1, K_RULE);
     cv_rect(6, 86, 228, 1, K_RULE);
-    for (i = 0; i < WA_NMOD; i++) {
-        const int16_t *m = &proj.par[P_M1SRC + 3 * i];
-        int32_t y = 4 + 20 * i;
+    j = ui.slot < 2 ? 0 : ui.slot > WA_NMOD - 3 ? WA_NMOD - 4 : ui.slot - 1;      /* four at a time, round the one chosen */
+    cv_rect(236, 4, 2, 79, K_TRACK);
+    cv_rect(236, 4 + 79 * j / WA_NMOD, 2, 79 * 4 / WA_NMOD, K_MID);
+    for (i = j; i < j + 4; i++) {
+        const int16_t *m = &proj.par[WA_MOD_AT[i]];
+        int32_t y = 4 + 20 * (i - j);
         int d = m[1], pitch = d == WA_MD_PITCH;
         const wa_param_t *p = wa_param_info(WA_MOD_PAR[d]);
         float lo = pitch ? -100.0f * WA_MOD_PITCH_ST : (float)p->lo, hi = pitch ? -lo : (float)p->hi;
@@ -2130,12 +2172,12 @@ static void low_mod(void)
         char t[16];
         if (i == ui.slot)
             cv_round(6, y, 228, 19, 3, RGB(38, 39, 42));
-        cv_text(10, y + 3, &FONT_XS, SLOT_NAME[i], i == ui.slot ? K_HOT : K_MID);
+        cv_text(7, y + 3, &FONT_XS, SLOT_NAME[i], i == ui.slot ? K_HOT : K_MID);
         source_text(m[0], t);
-        cv_text(32, y + 3, &FONT_XS, t, m[0] ? src_col(m[0]) : K_DIM);
+        cv_text(37, y + 3, &FONT_XS, t, m[0] ? src_col(m[0]) : K_DIM);
         if (!m[0])
             continue;
-        cv_text(98, y + 3, &FONT_XS, WA_MOD_DST[d], K_TEXT);
+        cv_text(101, y + 3, &FONT_XS, WA_MOD_DST[d], K_TEXT);
         cv_round(148, y + 8, 42, 3, 1, RGB(70, 71, 75));
         full = fm_clampf(rest + (float)m[2] * (hi - lo) * (pitch ? 0.005f : 0.01f), lo, hi);
         if (m[0] != WA_MS_NOTE) {                   /* (the note has no full) */
@@ -2184,7 +2226,7 @@ static void draw_low(void)
         break;
     case V_PITCH: h = hashf(h, wa_state.mod[WA_MD_PORT], 1.0f), h = hash(hash(h, (uint32_t)wa_state.port), (uint32_t)(proj.par[P_PORTON])); break;
     case V_MOD:
-        for (k = P_M1SRC; k <= P_MAAMT; k++)
+        for (k = P_M1SRC; k < P_NPARAMS; k++)
             h = hash(h, (uint32_t)proj.par[k]);
         for (k = 0; k < WA_MD_N; k++)
             h = hashf(hash(h, (uint32_t)proj.par[WA_MOD_PAR[k]]), wa_state.mod[k], 10.0f);

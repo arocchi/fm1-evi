@@ -8,7 +8,7 @@ Free firmware that turns the **M-VAVE FM-1** into a synth for wind controllers, 
 - **[Install it on your FM-1](https://arocchi.github.io/fm1-evi/#install)**
 - **[Listen to some presets](https://arocchi.github.io/fm1-evi/#sounds)**
 
-> **This is a beta, install it at your own risk.** So far it has been tested on one FM-1. Before you start, read
+> **This is a beta, install it at your own risk.** So far it has been tested on one FM-1, with an Akai EWI USB. Before you start, read
 > [how to go back to the stock firmware](#going-back-to-the-stock-firmware).
 
 ## The synth
@@ -72,6 +72,10 @@ If the FM-1 fails to start twice, it starts in safe mode: there is no sound, but
 fails four times, use `tools/fm1_rescue.sh`.
 
 ## Playing
+
+I tested it with an Akai EWI USB. The EWI USB is plugged into a [CME H2MIDI Pro](https://www.cme-pro.com/h2midi-pro/), a USB host
+MIDI interface, and its MIDI OUT goes to the MIDI IN jack of the FM-1. Other wind controllers should work too, but I haven't
+tested them.
 
 Breath is CC2. If your controller uses something else, press GLO twice to open Setup: it shows the MIDI messages coming in,
 and you can pick another CC or aftertouch. Pitch bend works as the TM pad of the original.

@@ -86,21 +86,29 @@ and you can pick another CC or aftertouch. Pitch bend works as the TM pad of the
 | **ENV** | Tuning and portamento. Press again for the TM pad, and again for the mod matrix |
 | **SEL** | Advanced settings, like the filter drive and the DBL rate and depth |
 | **FX** | Delay and reverb |
-| **GLO** | Breath curve. Press again for the MIDI setup, and again to share the preset as a QR code |
-| **PLAY** | Portamento on and off (or use CC65) |
+| **GLO** | Breath curve. Press again for the MIDI setup, the controls, and to share the preset as a QR code |
+| **PLAY** | Portamento on and off (or use CC65, or a glide strip on CC5) |
 | **SAVE** | Save the preset: pick a name with KNOB 1–4 and a slot with PRESETS, then press SAVE again |
 
 ### Mod matrix
 
-The Mod page (press ENV three times) lets the bite sensor, the breath or the note change other settings. It has four slots:
+The Mod page (press ENV three times) lets the bite sensor, a pedal, the breath or the note change other settings. It has four slots:
 1 to 3 are saved with the preset, and ALL works on every preset. Pick a slot with KNOB 1, then set:
 
-- **SOURCE**: CC1, BREATH or NOTE. If your controller sends the bite as CC1, use CC1. Pitch bend always goes to the TM pad.
-- **DEST**: BR. LEV., RES., S.E.D., DRIVE, pitch, VOL., DBL depth, DBL rate, delay mix or reverb mix.
+- **SOURCE**: BITE, BREATH, NOTE, PEDAL, AUX 1 or AUX 2. Pitch bend always goes to the TM pad.
+- **DEST**: BR. LEV., RES., S.E.D., DRIVE, pitch, VOL., DBL depth, DBL rate, delay mix, reverb mix or PORT.
 - **AMOUNT**: how far the setting moves at full bite or full breath. It can be negative. For NOTE, it is the change per octave,
   starting from C4.
 
-For example, CC1 to BR. LEV. at +1.0 on Growly Old Sax stops high notes from dropping an octave while you bite.
+For example, BITE to BR. LEV. at +1.0 on Growly Old Sax stops high notes from dropping an octave while you bite.
+
+BITE is on CC1, PEDAL on CC4, and AUX 1 and AUX 2 are off. To change that, press GLO three times to open Controls: it shows
+the MIDI messages coming in, and each knob picks a CC or aftertouch. This is the same for every preset.
+
+### Glide strip
+
+The glide strip of an EWI4000s or EWI5000 sends CC5. It turns portamento on while you touch it: the higher the value, the
+longer the portamento, up to the time set with PORT. If your controller also sends CC65, that turns it on and off instead.
 
 ### Presets
 

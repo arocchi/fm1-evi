@@ -48,6 +48,7 @@ enum {
     P_M2SRC, P_M2DST, P_M2AMT,
     P_M3SRC, P_M3DST, P_M3AMT,
     P_MASRC, P_MADST, P_MAAMT,
+    P_CBITE, P_CPEDAL, P_CAUX1, P_CAUX2,               /* the CC each control comes on: 0..127, 128 aftertouch, -1 off */
     P_NPARAMS
 };
 #define P_NCAL (EVI_NPARAMS - EVI_CAL_KF)
@@ -65,12 +66,13 @@ void wa_param_text(int i, int v, char *buf);   /* the value as the screen shows 
 float wa_param_value(int i, int v);    /* the value the voice gets */
 
 /* The mod matrix (the Mod page). Each slot adds amount x source to its destination's knob, and the sum is kept in
- * the knob's range. A source is 0 at rest: CC1 and breath go to 1, the note counts octaves from C4 (below it, less
+ * the knob's range. A source is 0 at rest: the controls and breath go to 1, the note counts octaves from C4 (below it, less
  * than 0). An amount is in hundredths of the knob's range (pitch: fifths of a semitone), so up to all of it. */
 #define WA_NMOD 4
-enum { WA_MS_OFF, WA_MS_CC1, WA_MS_BREATH, WA_MS_NOTE, WA_MS_N };
+enum { WA_MS_OFF, WA_MS_BITE, WA_MS_BREATH, WA_MS_NOTE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2, WA_MS_N };
+#define WA_NCTL 4                              /* bite, pedal, aux 1, aux 2: P_CBITE.. */
 enum { WA_MD_BRLEV, WA_MD_RES, WA_MD_SED, WA_MD_DRIVE, WA_MD_PITCH, WA_MD_VOL, WA_MD_DBLDEPTH, WA_MD_DBLRATE,
-       WA_MD_DLMIX, WA_MD_RVMIX, WA_MD_N };
+       WA_MD_DLMIX, WA_MD_RVMIX, WA_MD_PORT, WA_MD_N };
 extern const uint8_t WA_MOD_PAR[WA_MD_N];      /* the setting each destination moves (pitch: TUNE) */
 extern const char *const WA_MOD_SRC[WA_MS_N], *const WA_MOD_DST[WA_MD_N];
 #define WA_MOD_PITCH_ST 0.2f                   /* semitones a step of the amount */
@@ -105,6 +107,7 @@ typedef struct {
     int top;                           /* the note sounding (MIDI number), -1 none yet */
     int port;                          /* the portamento button, as the voice has it */
     float mod[WA_MD_N];                /* each destination's value now, in its setting's units (pitch: semitones added) */
+    uint8_t ctl[WA_NCTL];              /* the controls as they came, 0..127 */
     uint32_t midi_seen;
     wc_mon_t mon;
 } wa_state_t;

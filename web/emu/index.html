@@ -136,7 +136,7 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
   <label for="codeText">Preset code</label>
   <textarea id="codeText" rows="2" spellcheck="false" autocomplete="off" placeholder="EVI2..." aria-describedby="codeSaid"></textarea>
   <div><button id="codeIn" type="button">Play this code</button> <button id="codeOut" type="button">Copy the sound playing now</button></div>
-  <p id="codeSaid" aria-live="polite">This is the code shown on the FM-1's Share page (GLO, three times). To keep the preset, press SAVE.</p>
+  <p id="codeSaid" aria-live="polite">This is the code shown on the FM-1's Share page (GLO, four times). To keep the preset, press SAVE.</p>
 </section>
 
 <section class="help">
@@ -154,9 +154,9 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
     <h2>Pages</h2>
     <ul>
       <li><b>HOME</b> BR. LEV., RES., S.E.D. and waveform. Press again for volume and live wave.</li>
-      <li><b>ENV</b> Tuning and portamento. Press again for the TM pad.</li>
+      <li><b>ENV</b> Tuning and portamento. Press again for the TM pad, and again for the mod matrix.</li>
       <li><b>SEL</b> Advanced settings, like the filter drive and the DBL rate and depth.</li>
-      <li><b>GLO</b> Breath curve. Press again for the MIDI setup, and again to share the preset as a QR code.</li>
+      <li><b>GLO</b> Breath curve. Press again for the MIDI setup, the controls (bite, pedal), and to share the preset as a QR code.</li>
     </ul>
   </div>
   <div>
@@ -272,8 +272,8 @@ function hit(c, cls) {
   c.hit = d;
 }
 // what each control does, on hover (the Pages list below says the same)
-const TIP = { SEL: "Model 1 to 6: the model's unknowns", ENV: "Pitch: tune, fine, scale, port; again: the touch pad",
-  EDIT: "Every page in turn", GLO: "Setup: breath CC, portamento CC, MIDI channel, theme; again: the speaker",
+const TIP = { SEL: "Model 1 to 6: the model's unknowns", ENV: "Pitch: tune, fine, scale, port; again: the touch pad; again: the mod matrix",
+  EDIT: "Every page in turn", GLO: "Setup: breath CC, portamento CC, MIDI channel; again: the CCs of the bite, the pedal and two more",
   HOME: "Synth: BR. LEV., RES., S.E.D., TUNE; again: the switches", SAVE: "Save the sound to a preset (hold: the init sound)",
   PLAY: "The portamento button", "OCT-": "Octave down (the panel's keys)", "OCT+": "Octave up (the panel's keys)",
   SELECT: "Page", ALGORITHM: "Waveform: sawtooth, square, rectangle, DBL", PRESETS: "Preset: the factory's, then yours", MASTER: "Volume" };

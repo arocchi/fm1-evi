@@ -39,13 +39,13 @@
 #include "qr.inc"
 
 enum { V_SYNTH, V_VOL, V_WAVE, V_PITCH, V_TOUCH, V_MOD, V_MODEL1, V_MODEL2, V_MODEL3, V_MODEL4, V_MODEL5, V_MODEL6, V_BREATH, V_SETUP,
-       V_SHARE,
+       V_CTRL, V_SHARE,
        V_FX, V_FXDELAY, V_FXREV, V_FXREV2, V_FXREV3, NVIEWS };
 static const char *const VIEW_NAME[NVIEWS] = {"Synth", "Volume", "Wave", "Pitch", "Touch", "Mod", "Model", "Model", "Model",
-                                              "Model", "Model", "Model", "Breath", "Setup", "Share",
+                                              "Model", "Model", "Model", "Breath", "Setup", "Controls", "Share",
                                               "FX", "Delay", "Reverb", "Reverb", "Reverb"};
 static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_HOME, B_HOME, B_ENV, B_ENV, B_ENV, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL, B_SEL,
-                                         B_GLO, B_GLO, B_GLO,
+                                         B_GLO, B_GLO, B_GLO, B_GLO,
                                          B_FX, B_FX, B_FX, B_FX, B_FX};
 #define K_NONE 255                     /* a knob with nothing on it */
 #define K_WAVE 254                     /* the waveform, through switches 2-4 */
@@ -65,6 +65,7 @@ static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {EVI_CAL_TMHP, K_NONE, K_NONE, K_NONE},
     {P_BRZERO, P_BRSENS, EVI_CAL_BRCURVE, EVI_CAL_KNEE},
     {P_BSRC, P_PSRC, P_MIDICH, P_SPEAKER},
+    {P_CBITE, P_CPEDAL, P_CAUX1, P_CAUX2},
     {K_NONE, K_NONE, K_NONE, K_NONE},                  /* Share: the QR code */
     {P_DLMIX, P_DLTIME, P_RVMIX, P_RVDECAY},           /* FX: what you play with, the delay's and the reverb's */
     {P_DLMODE, P_DLFB, P_DLDUCK, P_DLTIME},            /* (TIME and DECAY again, as on FX) */
@@ -872,7 +873,7 @@ static void draw_header(void)
             t[w] = OM_VERSION[w];
         t[w] = 0;
         text_r(232 - text_w(&FONT_XS, "CPU 100%") - 10, 7, &FONT_XS, t, K_DIM);
-    } else if (ui.view == V_BREATH) {
+    } else if (ui.view == V_BREATH || ui.view == V_CTRL) {
         text_r(232, 7, &FONT_XS, "FOR EVERY PRESET", K_DIM);
     } else {                                        /* the preset, and its name if it has one */
         const char *title = preset_title(proj.preset);
@@ -897,7 +898,7 @@ static void draw_header(void)
 }
 
 /* ------------------------------------------------------------- the knobs --- */
-enum { KD_DIAL, KD_TOGGLE, KD_TRIM, KD_WAVE, KD_PAIR, KD_SOURCE, KD_GAUGE, KD_BIG, KD_STEP, KD_LIST, KD_AMOUNT, KD_NONE };
+enum { KD_DIAL, KD_TOGGLE, KD_TRIM, KD_WAVE, KD_PAIR, KD_SOURCE, KD_GAUGE, KD_BIG, KD_STEP, KD_LIST, KD_AMOUNT, KD_CTRL, KD_NONE };
 static int knob_kind(int k)
 {
     if (k == K_NONE)
@@ -910,6 +911,8 @@ static int knob_kind(int k)
         return KD_GAUGE;
     if (k == P_BSRC)
         return KD_SOURCE;
+    if (ui.view == V_CTRL)
+        return KD_CTRL;
     if (ui.view == V_SETUP)
         return KD_BIG;
     switch (k) {
@@ -1103,6 +1106,15 @@ static void draw_knob(int i, int hot)
         }
         return;
     }
+    case KD_CTRL: {                                 /* a control: the CC it comes on, and where it is */
+        int32_t w = (int32_t)wa_state.ctl[i] * 44 / 127;
+        text_c(cx, 4, &FONT_XS, label, K_MID);
+        text_c(cx, 24, &FONT_M, t, hot ? K_HOT : proj.par[k] < 0 ? K_DIM : K_TEXT);
+        cv_round(cx - 22, 62, 44, 5, 2, K_TRACK);
+        if (w > 2)
+            cv_round(cx - 22, 62, w, 5, 2, K_HOT);
+        return;
+    }
     case KD_LIST: {                                 /* Mod: one of a list, with the one before and after it */
         int at = k == K_SLOT ? ui.slot : proj.par[k], n = k == K_SLOT ? WA_NMOD : wa_param_info(k)->hi + 1, off = mod_off(k), j;
         text_c(cx, 2, &FONT_XS, label, K_TEXT);
@@ -1190,6 +1202,8 @@ static void draw_knobs(void)
         int k = knob_of((int)i);
         h = hash(h, k == K_NONE ? 0xFFFFu : k == K_WAVE ? 0xEEEE0000u | (uint32_t)wave_now() : k == K_SLOT ? 0xDDDD0000u | ui.slot
                                                          : (uint32_t)(uint16_t)proj.par[k] | (uint32_t)k << 16);
+        if (knob_kind(k) == KD_CTRL)
+            h = hash(h, wa_state.ctl[i]);
         if (knob_kind(k) == KD_SOURCE)
             h = hash(h, (uint32_t)breath_fresh());
     }
@@ -1482,7 +1496,18 @@ static void low_model(void)
               K_DIM, 14, 2);
 }
 
-/* GLO again, Setup: the MIDI arriving, newest first */
+/* the control that comes on a CC (128: aftertouch), 0 none */
+static const char *ctl_named(int cc)
+{
+    static const char *const N[WA_NCTL] = {"bite", "pedal", "aux 1", "aux 2"};
+    int i;
+    for (i = 0; i < WA_NCTL; i++)
+        if (proj.par[P_CBITE + i] == cc)
+            return N[i];
+    return 0;
+}
+
+/* GLO again, Setup and Controls: the MIDI arriving, newest first */
 static void low_setup(void)
 {
     uint32_t n = wa_midi_n, j;
@@ -1499,7 +1524,7 @@ static void low_setup(void)
         const volatile wa_midi_t *m = &wa_midi_log[(n - 1u - j) % WA_MIDI_LOG];
         uint32_t ty = m->st & 0xF0u;
         char kind[12], val[12];
-        const char *note = "";
+        const char *note = "", *c;
         uint16_t dot = K_TEXT;
         kind[0] = val[0] = 0;
         if (ty == 0xB0u) {
@@ -1510,6 +1535,10 @@ static void low_setup(void)
                 note = "breath", dot = K_RED;
             else if (m->d1 == (uint32_t)proj.par[P_PSRC])
                 note = "portamento button", dot = K_ACC;
+            else if ((c = ctl_named((int)m->d1)) != 0)
+                note = c, dot = K_HOT;
+            else if (m->d1 == 5u)
+                note = "glide", dot = K_ACC;
             else if (m->d1 == 2u || m->d1 == 11u)
                 note = "breath? check SOURCE", dot = K_HOT;
         } else if (ty == 0x90u || ty == 0x80u) {
@@ -1525,7 +1554,7 @@ static void low_setup(void)
         } else if (ty == 0xD0u) {
             s_cpy(kind, "PRESS");
             itoa_u(m->d1, val);
-            note = proj.par[P_BSRC] >= 128 ? "breath" : "";
+            note = proj.par[P_BSRC] >= 128 ? "breath" : (c = ctl_named(128)) != 0 ? c : "";
             dot = K_RED;
         } else {
             s_cpy(kind, "MIDI");
@@ -1980,7 +2009,7 @@ static void draw_low(void)
         break;
     case V_TOUCH: h = hashf(hashf(h, wa_state.bend, 60.0f), wa_state.duty, 100.0f); break;
     case V_BREATH: h = hashf(h, wa_state.breath_in, 213.0f); break;
-    case V_SETUP: h = hash(h, wa_midi_n + (plat_midi_missed() << 16)); break;
+    case V_SETUP: case V_CTRL: h = hash(h, wa_midi_n + (plat_midi_missed() << 16)); break;
     case V_FX: case V_FXDELAY: case V_FXREV: case V_FXREV2:   /* (they show the others' settings too) */
         for (k = P_RVTYPE; k <= P_DLDUCK; k++)
             h = hash(h, (uint32_t)proj.par[k]);
@@ -2000,7 +2029,7 @@ static void draw_low(void)
     case V_TOUCH: low_touch(); break;
     case V_MOD: low_mod(); break;
     case V_BREATH: low_breath(); break;
-    case V_SETUP: low_setup(); break;
+    case V_SETUP: case V_CTRL: low_setup(); break;
     case V_FX: low_fx(); break;
     case V_FXDELAY: low_fxdelay(); break;
     case V_FXREV: low_fxrev(); break;

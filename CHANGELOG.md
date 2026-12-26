@@ -5,8 +5,10 @@ GitHub Release with that version's section below. `0.0.x` never releases.
 
 ## Unreleased
 
-- Mod matrix: CC1 (the bite sensor on some controllers), breath or the note can change 10 settings. Three slots per
+- Mod matrix: the bite sensor, a pedal, two other controls, breath or the note can change 11 settings. Three slots per
   preset, and one for every preset. Press ENV three times
+- Controls page (press GLO three times): which CC the bite, the pedal and the other two controls use
+- Glide strips on CC5 turn portamento on and set its time
 - Preset codes of sounds that use the mod matrix start with EVI3 and need this version. The others are still EVI2
 
 ## 0.9.0

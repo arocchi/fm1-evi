@@ -31,15 +31,16 @@ static const char *const NAME[P_NPARAMS] = {
     [P_RVBRTH] = "BY BREATH",
     [P_M1SRC] = "SOURCE", [P_M1DST] = "DEST", [P_M1AMT] = "AMOUNT", [P_M2SRC] = "SOURCE", [P_M2DST] = "DEST",
     [P_M2AMT] = "AMOUNT", [P_M3SRC] = "SOURCE", [P_M3DST] = "DEST", [P_M3AMT] = "AMOUNT",
+    [P_CBITE] = "BITE", [P_CPEDAL] = "PEDAL", [P_CAUX1] = "AUX 1", [P_CAUX2] = "AUX 2",
     [P_MASRC] = "SOURCE", [P_MADST] = "DEST", [P_MAAMT] = "AMOUNT",
 };
 static const char *const RV_TYPE[WF_RV_NTYPE] = {"CLOUD", "HALL", "PLATE", "ROOM", "SHIMMER"};
 
-const char *const WA_MOD_SRC[WA_MS_N] = {"OFF", "CC1", "BREATH", "NOTE"};
+const char *const WA_MOD_SRC[WA_MS_N] = {"OFF", "BITE", "BREATH", "NOTE", "PEDAL", "AUX 1", "AUX 2"};
 const char *const WA_MOD_DST[WA_MD_N] = {"BR. LEV.", "RES.", "S.E.D.", "DRIVE", "PITCH", "VOL.", "DBL DPTH", "DBL RATE",
-                                         "DLY MIX", "REV MIX"};
+                                         "DLY MIX", "REV MIX", "PORT"};
 const uint8_t WA_MOD_PAR[WA_MD_N] = {P_BRLEV, P_RES, P_SED, P_DRIVE, P_TUNE, P_VOL, EVI_CAL_DBLDEPTH, EVI_CAL_DBLRATE,
-                                     P_DLMIX, P_RVMIX};
+                                     P_DLMIX, P_RVMIX, P_PORT};
 
 static wa_param_t PARAMS[P_NPARAMS];
 static evi_voice_t voice;
@@ -102,6 +103,10 @@ static void params_init(void)
         PARAMS[P_M1DST + 3 * i] = (wa_param_t){NAME[P_M1DST + 3 * i], 0, WA_MD_N - 1, WA_MD_BRLEV};
         PARAMS[P_M1AMT + 3 * i] = (wa_param_t){NAME[P_M1AMT + 3 * i], -100, 100, 0};
     }
+    PARAMS[P_CBITE] = (wa_param_t){NAME[P_CBITE], -1, 128, 1};           /* mod wheel, as many controllers send it */
+    PARAMS[P_CPEDAL] = (wa_param_t){NAME[P_CPEDAL], -1, 128, 4};         /* MIDI's foot controller */
+    PARAMS[P_CAUX1] = (wa_param_t){NAME[P_CAUX1], -1, 128, -1};
+    PARAMS[P_CAUX2] = (wa_param_t){NAME[P_CAUX2], -1, 128, -1};
     PARAMS[EVI_CAL_TMHP].lo = 25;                      /* TM RET: a time (RETURN turns it on and off) */
     PARAMS[EVI_CAL_TMHP].def = 150;                    /* 0.3 s */
 }
@@ -272,6 +277,9 @@ void wa_param_text(int i, int v, char *t)
         return;
     }
     case P_PORTON: put_s(t, v ? "ON" : "OFF"); return;
+    case P_CBITE: case P_CPEDAL: case P_CAUX1: case P_CAUX2:
+        if (v < 0) { put_s(t, "OFF"); return; }
+        /* fall through */
     case P_BSRC: if (v >= 128) put_s(t, "AT"); else put_u(put_s(t, "CC"), (uint32_t)v); return;
     case P_PSRC: if (v >= 128) put_s(t, "OFF"); else put_u(put_s(t, "CC"), (uint32_t)v); return;
     case P_MIDICH: if (v == 0) put_s(t, "OMNI"); else put_u(t, (uint32_t)v); return;
@@ -325,6 +333,9 @@ void wa_panic(void) { kq_put(KQ_PANIC); }
 /* ------------------------------------------------------------ settings --- */
 /* The mod matrix, in the audio interrupt before each block. A destination that no slot moves is left to wa_set; one
  * that a slot has just let go gets its knob's value back. */
+static uint8_t ctl_in[WA_NCTL];                      /* the controls' last values */
+static int16_t ctl_cc[WA_NCTL] = {1, 4, -1, -1};     /* ...and what they come on (P_CBITE..) */
+static uint8_t glide5, seen65;                       /* CC5, the glide strip; a portamento switch has come too */
 static volatile int16_t knob[WA_MD_N];               /* each destination's setting, as wa_set had it last */
 static void mod_put(int d, float v, int held)        /* v: in the setting's units; held: by a slot */
 {
@@ -333,7 +344,9 @@ static void mod_put(int d, float v, int held)        /* v: in the setting's unit
     if (d != WA_MD_PITCH)                            /* (its sum is in semitones, on top of TUNE) */
         v = v < (float)p->lo ? (float)p->lo : v > (float)p->hi ? (float)p->hi : v;
     wa_state.mod[d] = d == WA_MD_PITCH ? v - (float)knob[d] : v;
-    if (d == WA_MD_DLMIX || d == WA_MD_RVMIX) {
+    if (d == WA_MD_PORT) {
+        evi_set(&voice, EVI_PORT, v * 0.01f * (glide5 ? (float)glide5 * (1.0f / 127.0f) : 1.0f));
+    } else if (d == WA_MD_DLMIX || d == WA_MD_RVMIX) {
         /* a slot that takes a mix to 0 leaves it on, at -50 dB: switching on clears its buffers, too much work
          * for every bite */
         float mix = held && v < 0.1f ? 0.001f : v * 0.01f;
@@ -352,16 +365,21 @@ static void mod_put(int d, float v, int held)        /* v: in the setting's unit
 }
 static void mod_block(const wc_out_t *c)
 {
+    static const uint8_t CTL_SRC[WA_NCTL] = {WA_MS_BITE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2};
     static uint8_t on[WA_MD_N];
-    static float cc1;
+    static float ctl[WA_NCTL];
     float src[WA_MS_N], sum[WA_MD_N];
     uint8_t use[WA_MD_N];
     int i, d;
-    cc1 += (c->mod - cc1) * 0.18f;                   /* 7 ms: 128 steps, and a controller's few messages, made smooth */
-    if (fm_fabsf(c->mod - cc1) < 0.0005f)
-        cc1 = c->mod;
+    for (i = 0; i < WA_NCTL; i++) {                  /* 7 ms: 128 steps, and a controller's few messages, made smooth */
+        float x = (float)ctl_in[i] * (1.0f / 127.0f);
+        ctl[i] += (x - ctl[i]) * 0.18f;
+        if (fm_fabsf(x - ctl[i]) < 0.0005f)
+            ctl[i] = x;
+        src[CTL_SRC[i]] = ctl[i];
+        wa_state.ctl[i] = ctl_in[i];
+    }
     src[WA_MS_OFF] = 0.0f;
-    src[WA_MS_CC1] = cc1;
     src[WA_MS_BREATH] = evi_state(&voice)->breath;   /* as the voice has it: after the Breath page */
     src[WA_MS_NOTE] = wc_top_note() >= 0 ? (c->note - 60.0f) * (1.0f / 12.0f) : 0.0f;
     for (d = 0; d < WA_MD_N; d++)
@@ -374,6 +392,8 @@ static void mod_block(const wc_out_t *c)
     for (d = 0; d < WA_MD_N; d++) {
         const wa_param_t *p = &PARAMS[WA_MOD_PAR[d]];
         float step = d == WA_MD_PITCH ? WA_MOD_PITCH_ST : (float)(p->hi - p->lo) * 0.01f;
+        if (d == WA_MD_PORT)                         /* the glide strip: up to PORT's time at its full */
+            use[d] |= glide5 != 0u;
         if (use[d] || on[d])
             mod_put(d, (float)knob[d] + sum[d] * step, use[d]);
         else
@@ -406,6 +426,14 @@ void wa_set(int k, int v)
     }
     if (k < EVI_NPARAMS) {
         evi_set(&voice, k, wa_param_value(k, v));
+        return;
+    }
+    if (k >= P_CBITE && k <= P_CAUX2) {
+        if (ctl_cc[k - P_CBITE] != v)
+            ctl_in[k - P_CBITE] = 0;                 /* (what the old CC left) */
+        ctl_cc[k - P_CBITE] = (int16_t)v;
+        if (v == 5)                                  /* the strip for something else: it no longer glides */
+            glide5 = 0;
         return;
     }
     switch (k) {
@@ -467,15 +495,20 @@ void wa_init(void)
     wa_state.top = -1;
 }
 
+static int port_now(void) { return port_btn || port_cc || (glide5 && !seen65); }
+
 static void drain(int (*midi_in)(uint32_t *pkt))
 {
     uint32_t pkt;
+    int i;
     while (kq_r != kq_w) {
         uint32_t v = kq[kq_r % KQ];
         kq_r++;
         if (v == KQ_PANIC) {
             wc_reset();
-            port_cc = 0;
+            port_cc = glide5 = 0;
+            for (i = 0; i < WA_NCTL; i++)
+                ctl_in[i] = 0;
         } else {
             wc_key((int)(v & 0x7Fu), (v & 0x100u) != 0u);
         }
@@ -483,8 +516,20 @@ static void drain(int (*midi_in)(uint32_t *pkt))
     while (midi_in && midi_in(&pkt)) {
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0xFFu, d2 = (pkt >> 24) & 0xFFu;
         /* the portamento button from MIDI (CC65 by default: a switch, on at 64 and up) */
-        if ((st & 0xF0u) == 0xB0u && d1 == psrc && (wc_cfg.channel == 0 || wc_cfg.channel == (st & 15u) + 1u))
-            port_cc = d2 >= 64u;
+        if (wc_cfg.channel == 0 || wc_cfg.channel == (st & 15u) + 1u) {
+            int is_cc = (st & 0xF0u) == 0xB0u, taken = 0;
+            if (is_cc && d1 == psrc)
+                port_cc = d2 >= 64u, seen65 = 1;
+            for (i = 0; i < WA_NCTL; i++) {
+                taken |= ctl_cc[i] == 5;
+                if (is_cc && ctl_cc[i] == (int)d1)
+                    ctl_in[i] = (uint8_t)d2;
+                else if ((st & 0xF0u) == 0xD0u && ctl_cc[i] == 128)
+                    ctl_in[i] = (uint8_t)d1;
+            }
+            if (is_cc && d1 == 5u && !taken)
+                glide5 = (uint8_t)d2;
+        }
         wc_midi(st, d1, d2);
         if ((st & 0xF0u) != 0xF0u && !((st & 0xF0u) == 0xB0u && d1 == 34u)) {   /* (not breath's LSB: noise) */
             volatile wa_midi_t *m = &wa_midi_log[wa_midi_n % WA_MIDI_LOG];
@@ -546,7 +591,8 @@ void wa_render(int32_t *out, uint32_t n, uint32_t gain_q12, int (*midi_in)(uint3
         evi_note(&voice, c.note, c.gate > 0.5f);
         evi_breath(&voice, breath);
         evi_tm(&voice, c.bend);
-        evi_port(&voice, port_btn || port_cc);
+        /* CC5 alone turns it on too: a glide strip sends 0 when it isn't touched. With a switch as well, that decides */
+        evi_port(&voice, port_now());
         mod_block(&c);
         {
             float ph0 = voice.phase;
@@ -581,7 +627,7 @@ void wa_render(int32_t *out, uint32_t n, uint32_t gain_q12, int (*midi_in)(uint3
         wa_state.duty = s->duty;
         wa_state.pitch = s->pitch;
         wa_state.top = wc_top_note();
-        wa_state.port = port_btn || port_cc;
+        wa_state.port = port_now();
         wa_state.mon = *mon;
         out += 2 * k;
         n -= k;

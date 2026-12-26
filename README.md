@@ -100,6 +100,10 @@ The Mod page (press ENV three times) lets the bite sensor, a pedal, the breath o
 - **AMOUNT**: how far the setting moves at full bite or full breath. It can be negative. For NOTE, it is the change per octave,
   starting from C4.
 
+Each input has its own colour. On the other pages, a knob that an input is moving gets a second pointer in that colour, and
+its number shows the current value. A small mark shows how far each input can take it. If several inputs move the same knob,
+the colour changes from one to the next once a second, and stays longer on the ones that move it more.
+
 For example, BITE to BR. LEV. at +1.0 on Growly Old Sax stops high notes from dropping an octave while you bite.
 
 BITE is on CC1, PEDAL on CC4, and AUX 1 and AUX 2 are off. To change that, press GLO three times to open Controls: it shows

@@ -102,6 +102,12 @@ static const theme_t THEMES[1] = {
 #define K_MID RGB(163, 162, 156)
 #define K_RED RGB(255, 59, 47)
 
+/* the mod matrix's sources, each its own colour wherever it shows (WA_MS_*): off, bite, breath, note, pedal, aux 1, 2 */
+static const uint8_t SRC_RGB[WA_MS_N][3] = {{236, 235, 230}, {61, 255, 110}, {255, 59, 47}, {236, 235, 230},
+                                            {255, 61, 165}, {255, 229, 61}, {185, 138, 255}};
+static const uint8_t CTL_SRC[WA_NCTL] = {WA_MS_BITE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2};
+static uint16_t src_col(int s) { return RGB(SRC_RGB[s][0], SRC_RGB[s][1], SRC_RGB[s][2]); }
+
 static struct {
     uint8_t view;
     uint32_t btn, keys, btn_used;
@@ -938,13 +944,147 @@ static float knob_pos(int k)
     return p->hi > p->lo ? (float)(proj.par[k] - p->lo) / (float)(p->hi - p->lo) : 0.0f;
 }
 
+/* ---- the mod matrix on a knob: a second pointer where the setting is now, a mark where each input takes it, and
+ * the number as it is now. Pointer and number share a colour: the input's, or, with several, each one's in turn, once
+ * a second, for as long as its share of the move. */
+typedef struct {
+    int d;                             /* the destination on this knob, -1 none, or no slot moves it */
+    int live;                          /* an input is moving it now */
+    float pos;                         /* where it is now, 0..1 */
+    int nmark;
+    float mark[WA_NMOD];
+    uint16_t mark_c[WA_NMOD], col;
+    int16_t rgb[3];                    /* the colour, x 64, on its way to the next: -1 none yet */
+    uint32_t t;
+} kmod_t;
+static kmod_t kmod[4];
+
+static uint32_t src_now(int s)         /* how far a source is out, 0..127 (the note: octaves from C4, x 127) */
+{
+    int i;
+    for (i = 0; i < WA_NCTL; i++)
+        if (CTL_SRC[i] == s)
+            return wa_state.ctl[i];
+    if (s == WA_MS_BREATH)
+        return (uint32_t)(fm_clampf(wa_state.breath, 0.0f, 1.0f) * 127.0f);
+    if (s == WA_MS_NOTE && wa_state.top >= 0)
+        return (uint32_t)(fm_fabsf(wa_state.note - 60.0f) * (127.0f / 12.0f));
+    return 0u;
+}
+
+static void kmod_step(kmod_t *m, int k)
+{
+    uint32_t w[WA_MS_N] = {0}, sum = 0u, now = plat_ms(), at;
+    const wa_param_t *p;
+    float end;
+    int i, s, n = 0;
+    m->d = -1, m->live = 0, m->nmark = 0;
+    for (i = 0; i < WA_MD_N; i++)
+        if (WA_MOD_PAR[i] == k)
+            m->d = i;
+    if (m->d < 0 || ui.view == V_MOD)
+        return;
+    p = wa_param_info(k);
+    end = (float)proj.par[k];
+    for (i = 0; i < WA_NMOD; i++) {
+        const int16_t *q = &proj.par[P_M1SRC + 3 * i];
+        if (!q[0] || !q[2] || q[1] != m->d)
+            continue;
+        n++;
+        w[q[0]] += (uint32_t)(q[2] < 0 ? -q[2] : q[2]) * src_now(q[0]);
+        if (q[0] == WA_MS_NOTE)                     /* (it has no full) */
+            continue;
+        end += (float)q[2] * (m->d == WA_MD_PITCH ? WA_MOD_PITCH_ST : (float)(p->hi - p->lo) * 0.01f);
+        m->mark[m->nmark] = fm_clampf((end - (float)p->lo) / (float)(p->hi - p->lo), 0.0f, 1.0f);
+        m->mark_c[m->nmark++] = src_col(q[0]);
+    }
+    if (!n) {
+        m->d = -1;
+        return;
+    }
+    end = wa_state.mod[m->d] + (m->d == WA_MD_PITCH ? (float)proj.par[k] : 0.0f);
+    m->pos = fm_clampf((end - (float)p->lo) / (float)(p->hi - p->lo), 0.0f, 1.0f);
+    for (i = 0, n = 0, s = 0; i < WA_MS_N; i++)
+        if (w[i])
+            sum += w[i], n++, s = i;
+    if (!sum) {
+        m->rgb[0] = -1;
+        return;
+    }
+    m->live = 1;
+    if (n > 1) {
+        while (sum > 0xFFFFu) {                     /* (the note's octaves, or two slots of one input) */
+            for (i = 0, sum = 0u; i < WA_MS_N; i++)
+                w[i] >>= 1, sum += w[i];
+        }
+        at = (now * 66u & 0xFFFFu) * sum >> 16;     /* where in the second: 65536 a round, no division */
+        for (i = 0; i < WA_MS_N; i++) {
+            if (at < w[i])
+                break;
+            at -= w[i];
+        }
+        s = i < WA_MS_N ? i : s;
+    }
+    if (n == 1 || m->rgb[0] < 0) {
+        for (i = 0; i < 3; i++)
+            m->rgb[i] = (int16_t)(SRC_RGB[s][i] * 64);
+    } else if (now != m->t) {                       /* the fade: a quarter of the way there every frame */
+        for (i = 0; i < 3; i++)
+            m->rgb[i] = (int16_t)(m->rgb[i] + ((SRC_RGB[s][i] * 64 - m->rgb[i]) >> 2));
+    }
+    m->t = now;
+    m->col = RGB(m->rgb[0] >> 6, m->rgb[1] >> 6, m->rgb[2] >> 6);
+}
+
+/* its marks and its pointer, over a dial or a gauge: the knob's own pointer turns grey while an input moves it */
+static void kmod_draw(const kmod_t *m, float cx, float cy, float own, float own_r, float r, float r_mark)
+{
+    int i;
+    float a;
+    if (m->d < 0)
+        return;
+    for (i = 0; i < m->nmark; i++) {
+        a = (-135.0f + 270.0f * m->mark[i]) * (FM_PI / 180.0f);
+        seg(cx + fm_sinf(a) * r_mark, cy - fm_cosf(a) * r_mark, cx + fm_sinf(a) * (r_mark + 1.6f),
+            cy - fm_cosf(a) * (r_mark + 1.6f), 2.4f, m->mark_c[i], 256u);
+    }
+    if (!m->live)
+        return;
+    if (own_r > 0.0f) {
+        a = (-135.0f + 270.0f * fm_clampf(own, 0.0f, 1.0f)) * (FM_PI / 180.0f);
+        seg(cx, cy, cx + fm_sinf(a) * own_r, cy - fm_cosf(a) * own_r, 2.8f, RGB(104, 105, 109), 256u);
+    }
+    a = (-135.0f + 270.0f * m->pos) * (FM_PI / 180.0f);
+    seg(cx, cy, cx + fm_sinf(a) * r, cy - fm_cosf(a) * r, 3.0f, m->col, 256u);
+}
+
+/* a setting's value now, as its number reads */
+static void kmod_text(const kmod_t *m, int k, char *t)
+{
+    float v = wa_state.mod[m->d];
+    int32_t c;
+    if (m->d != WA_MD_PITCH) {
+        wa_param_text(k, (int)(v + 0.5f), t);
+        return;
+    }
+    v += (float)proj.par[k];
+    c = (int32_t)(fm_fabsf(v) * 10.0f + 0.5f);
+    if (c)
+        *t++ = v < 0.0f ? '-' : '+';
+    itoa_u((uint32_t)(c / 10), t);
+    t += s_len(t);
+    *t++ = '.', *t++ = (char)('0' + c % 10);
+    s_cpy(t, " st");
+}
+
 /* the value's chip under each knob: orange while it is being turned */
+static uint16_t chip_c;                /* the number's colour, when an input moves it (0: as ever) */
 static void chip(int32_t cx, int32_t y, const char *t, int hot)
 {
     int32_t w = text_w(&FONT_B, t) + 8;
     w = w < 42 ? 42 : w > 58 ? 58 : w;
     cv_round(cx - w / 2, y, w, 18, 3, hot ? K_HOTCHIP : K_CHIP);
-    text_c(cx, y + 1, &FONT_B, t, hot ? K_HOT : K_TEXT);
+    text_c(cx, y + 1, &FONT_B, t, hot ? K_HOT : chip_c ? chip_c : K_TEXT);
 }
 
 /* the ramp printed under each dial on the synth box (low to high) */
@@ -1000,6 +1140,11 @@ static void draw_knob(int i, int hot)
     label = k == K_WAVE ? "WAVE" : k == K_SLOT ? "SLOT" : wa_param_name(k);
     if (k != K_WAVE && k != K_SLOT)
         wa_param_text(k, proj.par[k], t);
+    chip_c = 0;
+    if (kmod[i].d >= 0 && kmod[i].live && !hot) {   /* (while it is turned: its own value) */
+        kmod_text(&kmod[i], k, t);
+        chip_c = kmod[i].col;
+    }
     switch (kind) {
     case KD_WAVE: {                                 /* a selector: four marks, the waveforms in a row under it */
         int w = wave_now();
@@ -1014,9 +1159,11 @@ static void draw_knob(int i, int hot)
             dial((float)cx, 26.0f, knob_pos(k));
             ramp((float)cx, 49.0f);
             text_c(cx, 58, &FONT_XS, label, K_TEXT);
+            kmod_draw(&kmod[i], (float)cx, 26.0f, knob_pos(k), 11.0f, 13.0f, 21.6f);
         } else if (ui.view == V_FX) {               /* under the DELAY / REVERB brackets */
             text_c(cx, 13, &FONT_XS, label, K_TEXT);
             dial((float)cx, 46.0f, knob_pos(k));
+            kmod_draw(&kmod[i], (float)cx, 46.0f, knob_pos(k), 11.0f, 13.0f, 21.2f);
         } else if (k == P_RVSHIM && proj.par[P_RVTYPE] != WF_RV_SHIMMER) {   /* the Shimmer type's alone */
             text_c(cx, 2, &FONT_XS, label, K_DIM);
             dial_f((float)cx, 37.0f, knob_pos(k), 90u);
@@ -1026,6 +1173,7 @@ static void draw_knob(int i, int hot)
         } else {                                    /* as the instrument prints it: legend above */
             text_c(cx, 2, &FONT_XS, label, K_TEXT);
             dial((float)cx, 37.0f, knob_pos(k));
+            kmod_draw(&kmod[i], (float)cx, 37.0f, knob_pos(k), 11.0f, 13.0f, 21.2f);
             if (k == P_PORT) {                      /* SHORT to LONG, as the ramp the synth box uses */
                 ramp((float)cx, 61.0f);
             } else if (k == P_SCALE) {
@@ -1106,7 +1254,8 @@ static void draw_knob(int i, int hot)
             seg((float)cx + fm_sinf(a0) * 14.0f, 34.0f - fm_cosf(a0) * 14.0f, (float)cx + fm_sinf(a1) * 14.0f,
                 34.0f - fm_cosf(a1) * 14.0f, 3.6f, j < v ? col : K_TRACK, 256u);
         }
-        text_c(cx, 52, &FONT_B, t, col);
+        kmod_draw(&kmod[i], (float)cx, 34.0f, v, 0.0f, 10.0f, 17.4f);
+        text_c(cx, 52, &FONT_B, t, chip_c ? chip_c : col);
         {
             const char *src = !e || e->source[0] == '-' ? "" : e->source[0] == 'M' ? "MANUAL" : e->source[0] == 'I' ? "APPROX." : "BY EAR";
             uint16_t tc = src[0] == 'B' ? K_ACC : src[0] == 'M' ? K_TEXT : K_BLUE;
@@ -1121,11 +1270,11 @@ static void draw_knob(int i, int hot)
     }
     case KD_CTRL: {                                 /* a control: the CC it comes on, and where it is */
         int32_t w = (int32_t)wa_state.ctl[i] * 44 / 127;
-        text_c(cx, 4, &FONT_XS, label, K_MID);
+        text_c(cx, 4, &FONT_XS, label, src_col(CTL_SRC[i]));
         text_c(cx, 24, &FONT_M, t, hot ? K_HOT : proj.par[k] < 0 ? K_DIM : K_TEXT);
         cv_round(cx - 22, 62, 44, 5, 2, K_TRACK);
         if (w > 2)
-            cv_round(cx - 22, 62, w, 5, 2, K_HOT);
+            cv_round(cx - 22, 62, w, 5, 2, src_col(CTL_SRC[i]));
         return;
     }
     case KD_LIST: {                                 /* Mod: one of a list, with the one before and after it */
@@ -1142,7 +1291,8 @@ static void draw_knob(int i, int hot)
                 source_text(at + j, t);
             else
                 wa_param_text(k, at + j, t);
-            text_c(cx, 40 + 20 * j, &FONT_XS, t, j || off ? K_DIM : hot ? K_HOT : K_TEXT);
+            text_c(cx, 40 + 20 * j, &FONT_XS, t, k == P_M1SRC + 3 * ui.slot && at + j ? mix565(K_BG, src_col(at + j), j ? 0.6f : 1.0f)
+                                                 : j || off ? K_DIM : hot ? K_HOT : K_TEXT);
         }
         return;
     }
@@ -1222,6 +1372,13 @@ static void draw_knobs(void)
             h = hash(h, wa_state.ctl[i]);
         if (knob_kind(k) == KD_SOURCE)
             h = hash(h, (uint32_t)breath_fresh());
+    }
+    for (i = P_M1SRC; i <= P_MAAMT; i++)
+        h = hash(h, (uint32_t)proj.par[i]);
+    for (i = 0; i < 4; i++) {
+        kmod_step(&kmod[i], knob_of((int)i));
+        if (kmod[i].d >= 0 && kmod[i].live)
+            h = hash(hashf(hashf(h, wa_state.mod[kmod[i].d], 10.0f), kmod[i].pos, 8192.0f), kmod[i].col);
     }
     if (ui.view == V_FX || ui.view == V_FXDELAY || ui.view == V_FXREV2)   /* what these show besides their own */
         h = hash(hash(hash(h, (uint32_t)proj.par[P_DLMODE]), (uint32_t)proj.par[P_RVTYPE]),
@@ -1342,7 +1499,7 @@ static void low_pitch(void)
     char t[16], d[16];
     int off = proj.par[P_FINE];
     int32_t x;
-    float hz = 440.0f * fm_exp2f((wa_state.pitch - 69.0f) * (1.0f / 12.0f)), tau = wa_port_time(proj.par[P_PORT]);
+    float hz = 440.0f * fm_exp2f((wa_state.pitch - 69.0f) * (1.0f / 12.0f)), tau = wa_port_time((int)(wa_state.mod[WA_MD_PORT] + 0.5f));
     int on = wa_state.port;
     cv_rect(6, 0, 228, 1, K_RULE);
     cv_rect(6, 86, 228, 1, K_RULE);
@@ -1381,7 +1538,7 @@ static void low_pitch(void)
             seg(px, py, nx, ny, 1.6f, K_BLUE, 256u);
             px = nx, py = ny;
         }
-        wa_param_text(P_PORT, proj.par[P_PORT], d);
+        wa_param_text(P_PORT, (int)(wa_state.mod[WA_MD_PORT] + 0.5f), d);
         text_r(228, 58, &FONT_XS, d, K_MID);
     } else {
         seg(134.0f, 70.0f, 134.0f, 36.0f, 1.6f, K_BLUE, 256u);
@@ -1523,6 +1680,14 @@ static const char *ctl_named(int cc)
     return 0;
 }
 
+static uint16_t ctl_col(int cc)
+{
+    int i;
+    for (i = 0; i < WA_NCTL && proj.par[P_CBITE + i] != cc; i++)
+        ;
+    return i < WA_NCTL ? src_col(CTL_SRC[i]) : K_TEXT;
+}
+
 /* GLO again, Setup and Controls: the MIDI arriving, newest first */
 static void low_setup(void)
 {
@@ -1552,7 +1717,7 @@ static void low_setup(void)
             else if (m->d1 == (uint32_t)proj.par[P_PSRC])
                 note = "portamento button", dot = K_ACC;
             else if ((c = ctl_named((int)m->d1)) != 0)
-                note = c, dot = K_HOT;
+                note = c, dot = ctl_col((int)m->d1);
             else if (m->d1 == 5u)
                 note = "glide", dot = K_ACC;
             else if (m->d1 == 2u || m->d1 == 11u)
@@ -1571,7 +1736,7 @@ static void low_setup(void)
             s_cpy(kind, "PRESS");
             itoa_u(m->d1, val);
             note = proj.par[P_BSRC] >= 128 ? "breath" : (c = ctl_named(128)) != 0 ? c : "";
-            dot = K_RED;
+            dot = proj.par[P_BSRC] >= 128 || !ctl_named(128) ? K_RED : ctl_col(128);
         } else {
             s_cpy(kind, "MIDI");
         }
@@ -1615,7 +1780,7 @@ static void low_fx(void)
     cv_round(6, 0, 228, 86, 6, K_PANEL);
     for (j = 0; j < 4; j++) {
         int32_t x = 11 + j * 56, w = 50;
-        int on = j == 1 ? proj.par[P_DLMIX] > 0 : j == 2 ? proj.par[P_RVMIX] > 0 : 1;
+        int on = j == 1 ? wa_state.mod[WA_MD_DLMIX] >= 0.5f : j == 2 ? wa_state.mod[WA_MD_RVMIX] >= 0.5f : 1;
         uint16_t edge = (j == 1 || j == 2) && on ? K_ACC : RGB(58, 59, 63);
         cv_round(x, 8, w, 32, 4, edge);
         cv_round(x + 1, 9, w - 2, 30, 3, K_PANEL);
@@ -1625,7 +1790,7 @@ static void low_fx(void)
         else if (j == 3)
             s_cpy(sub, "MASTER");
         else
-            mix_db(proj.par[j == 1 ? P_DLMIX : P_RVMIX], sub);
+            mix_db((int)(wa_state.mod[j == 1 ? WA_MD_DLMIX : WA_MD_RVMIX] + 0.5f), sub);    /* (as it is now) */
         cv_text(x + 5, 24, &FONT_XS, sub, (j == 1 || j == 2) && on ? K_HOT : K_DIM);
         if (j < 3) {                                /* the arrow to the next */
             seg((float)(x + w + 1), 21.0f, (float)(x + w + 4), 24.0f, 1.2f, K_DIM, 256u);
@@ -1967,7 +2132,7 @@ static void low_mod(void)
             cv_round(6, y, 228, 19, 3, RGB(38, 39, 42));
         cv_text(10, y + 3, &FONT_XS, SLOT_NAME[i], i == ui.slot ? K_HOT : K_MID);
         source_text(m[0], t);
-        cv_text(32, y + 3, &FONT_XS, t, m[0] ? K_TEXT : K_DIM);
+        cv_text(32, y + 3, &FONT_XS, t, m[0] ? src_col(m[0]) : K_DIM);
         if (!m[0])
             continue;
         cv_text(98, y + 3, &FONT_XS, WA_MOD_DST[d], K_TEXT);
@@ -1975,13 +2140,13 @@ static void low_mod(void)
         full = fm_clampf(rest + (float)m[2] * (hi - lo) * (pitch ? 0.005f : 0.01f), lo, hi);
         if (m[0] != WA_MS_NOTE) {                   /* (the note has no full) */
             a = full < rest ? full : rest, b = full < rest ? rest : full;
-            cv_rect(148 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, RGB(138, 74, 34));
+            cv_rect(148 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, mix565(K_BG, src_col(m[0]), 0.4f));
         }
         a = fm_clampf(now, lo, hi);
         b = a < rest ? rest : a, a = a < rest ? a : rest;
-        cv_rect(148 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, K_HOT);
+        cv_rect(148 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, src_col(m[0]));
         cv_rect(148 + (int32_t)((rest - lo) * k), y + 5, 1, 9, K_TEXT);
-        disc(148.5f + (fm_clampf(now, lo, hi) - lo) * k, (float)y + 9.5f, 2.8f, K_HOT, 256u);
+        disc(148.5f + (fm_clampf(now, lo, hi) - lo) * k, (float)y + 9.5f, 2.8f, src_col(m[0]), 256u);
         if (d == WA_MD_DLMIX || d == WA_MD_RVMIX) {
             mix_db((int)(now + 0.5f), t);
         } else if (pitch) {
@@ -2017,7 +2182,7 @@ static void draw_low(void)
         h = hash(h, (uint32_t)wave_now());
         h = hashf(hashf(h, level_db(vu.now), 3.5f), level_db(vu.peak), 3.5f);
         break;
-    case V_PITCH: h = hash(hash(h, (uint32_t)wa_state.port), (uint32_t)(proj.par[P_PORTON])); break;
+    case V_PITCH: h = hashf(h, wa_state.mod[WA_MD_PORT], 1.0f), h = hash(hash(h, (uint32_t)wa_state.port), (uint32_t)(proj.par[P_PORTON])); break;
     case V_MOD:
         for (k = P_M1SRC; k <= P_MAAMT; k++)
             h = hash(h, (uint32_t)proj.par[k]);
@@ -2030,6 +2195,7 @@ static void draw_low(void)
     case V_FX: case V_FXDELAY: case V_FXREV: case V_FXREV2:   /* (they show the others' settings too) */
         for (k = P_RVTYPE; k <= P_DLDUCK; k++)
             h = hash(h, (uint32_t)proj.par[k]);
+        h = hashf(hashf(h, wa_state.mod[WA_MD_DLMIX], 1.0f), wa_state.mod[WA_MD_RVMIX], 1.0f);
         break;
     case V_FXREV3: h = hashf(h, wa_state.breath, 210.0f); break;
     default: break;

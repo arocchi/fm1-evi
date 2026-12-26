@@ -1,0 +1,104 @@
+# The mod matrix on the knobs: a second pointer, a mark for each input, the number as it is now and in the input's
+# colour; with several inputs the colour goes round them. par86..97: the slots
+wait 200
+turn PRESET 2
+midi B0 02 64
+midi 90 51 64
+# slot 1 BITE to BR. LEV. +1.2, slot 2 PEDAL to RES. -2.5, slot 3 BITE to S.E.D. +1.5, ALL PEDAL to S.E.D. +2.0
+tap ENV
+tap ENV
+tap ENV
+turn K2 1
+spin K4 12
+turn K1 1
+turn K2 4
+turn K3 1
+spin K4 -25
+turn K1 1
+turn K2 1
+turn K3 2
+spin K4 15
+turn K1 1
+turn K2 4
+turn K3 2
+spin K4 20
+expect par95 4
+expect par96 2
+wait 1500
+expect stale 0
+shot k-mod.png
+# at rest: the marks alone
+tap HOME
+wait 1500
+expect stale 0
+shot k-rest.png
+# the bite and the pedal
+midi B0 01 60
+midi B0 04 50
+wait 100
+expect stale 0
+shot k-synth1.png
+wait 500
+expect stale 0
+shot k-synth2.png
+# while a knob is turned, its own value, in orange
+turn K1 1
+wait 30
+expect stale 0
+shot k-turn.png
+wait 1500
+turn K1 -1
+wait 1500
+# a preset's other pages: PITCH and PORT, DBL, the effects
+tap ENV
+tap ENV
+tap ENV
+turn K1 -4
+turn K3 4
+spin K4 3
+turn K1 1
+turn K3 10
+spin K4 60
+turn K1 1
+turn K3 4
+spin K4 20
+turn K1 1
+turn K3 4
+spin K4 10
+tap ENV
+expect title Pitch
+wait 1500
+expect stale 0
+shot k-pitch.png
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+wait 1500
+expect stale 0
+shot k-model.png
+tap ENV
+tap ENV
+tap ENV
+turn K1 -4
+turn K3 4
+turn K1 1
+turn K3 -1
+turn K1 2
+turn K3 3
+tap FX
+wait 1500
+expect stale 0
+shot k-fx.png
+tap GLO
+tap GLO
+tap GLO
+wait 1500
+expect stale 0
+shot k-controls.png
+midi B0 01 00
+midi B0 04 00
+wait 1500
+tap HOME
+wait 1500
+expect stale 0

@@ -49,6 +49,15 @@ midi 80 54 40
 wait 200
 expect dblrate >993
 expect dblrate <1004
+# ...and bends with the TM pad (SENS 5, RANGE 2: a semitone at full)
+midi E0 7F 7F
+wait 200
+expect dblrate >1052
+expect dblrate <1065
+midi E0 00 40
+wait 200
+expect dblrate >993
+expect dblrate <1004
 # ...and slides with PORT
 tap PLAY
 wait 50
@@ -80,6 +89,32 @@ turn K2 -1
 expect val2 BITE
 spin K4 -50
 expect val4 x2.00
+# another input's PITCH counts, NOTE's own doesn't: slot 1 NOTE to DBL RATE again, slot 2 BITE to PITCH, +12 st; then NOTE
+turn PRESET 1
+turn PRESET -1
+expect par88 100
+midi B0 02 64
+midi 90 54 64
+wait 200
+turn K1 1
+turn K2 1
+turn K3 4
+expect val3 PITCH
+spin K4 60
+expect val4 +12.0_st
+midi B0 01 7F
+wait 300
+expect dblrate >3985
+expect dblrate <4006
+midi B0 01 00
+turn K2 1
+turn K2 1
+expect val2 NOTE
+wait 300
+expect dblrate >1990
+expect dblrate <2006
+midi 80 54 40
+midi B0 02 00
 # 0.9.0's DBL TRK, in a code: a slot
 import EVI2AUJQAVVWTADGB4ZEBEIVKQGA22NUZC73GQAG6BJFPFZKNRDVGRCPAKGIZMTENBJJNADEB4NW
 expect par28 0

@@ -75,6 +75,7 @@ int evi_param_find(const char *id);     /* -1: none */
 
 typedef struct {                        /* what the voice is doing (for screens and tests) */
     float pitch;                        /* semitones, after portamento, TM, tune and scale */
+    float bend;                         /* the TM pad's part of it, semitones */
     float hz;                           /* the oscillator */
     float breath;                       /* conditioned breath 0..1 */
     float cutoff;                       /* Hz */

@@ -193,6 +193,7 @@ void evi_init(evi_voice_t *v, float sample_rate)
     evi_reset(v);
     coefs(v);
     v->st.pitch = 60.f;
+    v->st.bend = 0.f;
     v->st.hz = v->st.breath = v->st.cutoff = v->st.vca = v->st.peak = 0.f;
     v->st.duty = 0.5f;
 }
@@ -258,7 +259,7 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
     const int lfosaw = p[EVI_CAL_DBLWAVE] > 1.5f, tmsw = p[EVI_SW_TM] > 0.5f;
     const float tune = p[EVI_TUNE] + p[EVI_FINE] * 0.01f, stretch = 1.f + p[EVI_SCALE] * (1.f / 1200.f);
     const float fc_max = osr * 0.23f < 20000.f ? osr * 0.23f : 20000.f;
-    float peak = 0.f, x, target, tm, ptot = 60.f, hz = 0.f, fc = 0.f, vca = 0.f, duty = 0.5f;
+    float peak = 0.f, x, target, tm = 0.f, ptot = 60.f, hz = 0.f, fc = 0.f, vca = 0.f, duty = 0.5f;
     uint32_t i;
     int j, q;
 
@@ -376,6 +377,7 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
         if (x > peak) peak = x;
     }
     v->st.pitch = ptot;
+    v->st.bend = tm * p[EVI_CAL_TMRANGE];
     v->st.hz = hz;
     v->st.breath = v->b;
     v->st.cutoff = fc;

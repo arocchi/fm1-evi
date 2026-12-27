@@ -415,7 +415,7 @@ static void mod_block(void)
     static const uint8_t CTL_SRC[WA_NCTL] = {WA_MS_BITE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2};
     static uint8_t on[WA_MD_N];
     static float ctl[WA_NCTL];
-    float src[WA_MS_N], sum[WA_MD_N];
+    float src[WA_MS_N], sum[WA_MD_N], key;
     uint8_t use[WA_MD_N];
     int i, d;
     for (i = 0; i < WA_NCTL; i++) {                  /* 7 ms: 128 steps, and a controller's few messages, made smooth */
@@ -428,9 +428,13 @@ static void mod_block(void)
     }
     src[WA_MS_OFF] = 0.0f;
     src[WA_MS_BREATH] = evi_state(&voice)->breath;   /* as the voice has it: after the Breath page */
-    /* the pitch that sounds, less the pad's bend: the glide and TUNE count, as OCTAVE does (it is in the note). Not
-     * the slots' own PITCH, which may come from here */
-    src[WA_MS_NOTE] = ((voice.port ? voice.pitch : voice.note) + (float)knob[WA_MD_PITCH] - 60.0f) * (1.0f / 12.0f);
+    /* the pitch that sounds: OCTAVE (in the note), TUNE, the glide, the pad's bend (a block old), and what the other
+     * inputs' slots add to PITCH. NOTE to PITCH alone is left out: it would feed itself */
+    key = (voice.port ? voice.pitch : voice.note) + (float)knob[WA_MD_PITCH] + evi_state(&voice)->bend;
+    for (i = 0; i < WA_NMOD; i++)
+        if (mod_dst[i] == WA_MD_PITCH && mod_src[i] != WA_MS_NOTE)
+            key += (float)mod_amt[i] * src[mod_src[i]] * WA_MOD_PITCH_ST;
+    src[WA_MS_NOTE] = (key - 60.0f) * (1.0f / 12.0f);
     wa_state.key = src[WA_MS_NOTE];
     for (d = 0; d < WA_MD_N; d++)
         sum[d] = 0.0f, use[d] = 0;

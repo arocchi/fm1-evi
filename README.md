@@ -100,7 +100,7 @@ The Mod page (press ENV three times) lets the bite sensor, a pedal, the breath o
 - **AMOUNT**: how far the setting moves at full bite or full breath. It can be negative. For NOTE, it is the change per octave,
   starting from C4.
 
-NOTE is the pitch you hear: OCTAVE, TUNE and portamento count, pitch bend doesn't. To BR. LEV., +100% is full key tracking: the
+NOTE is the pitch you hear, with OCTAVE, TUNE, portamento, pitch bend and other slots that move the pitch. To BR. LEV., +100% is full key tracking: the
 filter goes up an octave when the note does. To DBL rate, +100% doubles the rate every octave, as in Pastorius.
 
 Each input has its own colour. On the other pages, a knob that inputs are moving shows a pie: one slice per input, dark for how

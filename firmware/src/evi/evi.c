@@ -193,7 +193,6 @@ void evi_init(evi_voice_t *v, float sample_rate)
     evi_reset(v);
     coefs(v);
     v->st.pitch = 60.f;
-    v->st.bend = 0.f;
     v->st.hz = v->st.breath = v->st.cutoff = v->st.vca = v->st.peak = 0.f;
     v->st.duty = 0.5f;
 }
@@ -221,6 +220,14 @@ void evi_note(evi_voice_t *v, float note, int gate)
 void evi_breath(evi_voice_t *v, float breath) { v->breath_in = clampf(breath, 0.f, 1.f); }
 void evi_tm(evi_voice_t *v, float tm) { v->tm_in = clampf(tm, -1.f, 1.f); }
 void evi_port(evi_voice_t *v, int on) { v->port = on != 0; }
+float evi_ahead(const evi_voice_t *v, uint32_t n)
+{
+    float d = v->note - v->pitch, most = v->port ? v->port_step * 0.5f * (float)n : 0.f;
+    float tm = v->k_tmhp > 0.f ? v->tm_in - v->tm_lp : v->tm_in;
+    if (most > 0.f && (d > most || d < -most))
+        d = d > 0.f ? most : -most;
+    return v->pitch + d + tm * v->p[EVI_TM_SENS] * v->p[EVI_CAL_TMRANGE];
+}
 const evi_state_t *evi_state(const evi_voice_t *v) { return &v->st; }
 
 float evi_breath_map(const evi_voice_t *v, float in)
@@ -259,7 +266,7 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
     const int lfosaw = p[EVI_CAL_DBLWAVE] > 1.5f, tmsw = p[EVI_SW_TM] > 0.5f;
     const float tune = p[EVI_TUNE] + p[EVI_FINE] * 0.01f, stretch = 1.f + p[EVI_SCALE] * (1.f / 1200.f);
     const float fc_max = osr * 0.23f < 20000.f ? osr * 0.23f : 20000.f;
-    float peak = 0.f, x, target, tm = 0.f, ptot = 60.f, hz = 0.f, fc = 0.f, vca = 0.f, duty = 0.5f;
+    float peak = 0.f, x, target, tm, ptot = 60.f, hz = 0.f, fc = 0.f, vca = 0.f, duty = 0.5f;
     uint32_t i;
     int j, q;
 
@@ -377,7 +384,6 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
         if (x > peak) peak = x;
     }
     v->st.pitch = ptot;
-    v->st.bend = tm * p[EVI_CAL_TMRANGE];
     v->st.hz = hz;
     v->st.breath = v->b;
     v->st.cutoff = fc;

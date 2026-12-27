@@ -75,7 +75,6 @@ int evi_param_find(const char *id);     /* -1: none */
 
 typedef struct {                        /* what the voice is doing (for screens and tests) */
     float pitch;                        /* semitones, after portamento, TM, tune and scale */
-    float bend;                         /* the TM pad's part of it, semitones */
     float hz;                           /* the oscillator */
     float breath;                       /* conditioned breath 0..1 */
     float cutoff;                       /* Hz */
@@ -106,6 +105,7 @@ void evi_init(evi_voice_t *v, float sample_rate);        /* every parameter at i
 void evi_reset(evi_voice_t *v);                          /* silent, nothing held (parameters kept) */
 void evi_set(evi_voice_t *v, int id, float value);       /* clamped to its range */
 float evi_get(const evi_voice_t *v, int id);
+float evi_ahead(const evi_voice_t *v, uint32_t n);        /* the note with its glide and the TM pad's bend, half way through the next n samples */
 
 void evi_note(evi_voice_t *v, float note, int gate);     /* the note to play, and whether one is held */
 void evi_breath(evi_voice_t *v, float breath);           /* 0..1 (breath CC / 127) */

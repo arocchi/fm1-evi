@@ -410,7 +410,7 @@ static void mod_put(int d, float v, int held)        /* v: in the setting's unit
         voice.p[k] = e->lo + (e->hi - e->lo) * v * 0.001f;
     }
 }
-static void mod_block(void)
+static void mod_block(uint32_t n)
 {
     static const uint8_t CTL_SRC[WA_NCTL] = {WA_MS_BITE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2};
     static uint8_t on[WA_MD_N];
@@ -428,10 +428,10 @@ static void mod_block(void)
     }
     src[WA_MS_OFF] = 0.0f;
     src[WA_MS_BREATH] = evi_state(&voice)->breath;   /* as the voice has it: after the Breath page */
-    /* the pitch that sounds, as the voice makes it: the note (OCTAVE in it) or its glide, TUNE, FINE, the pad's bend (a
-     * block old), what the other inputs' slots add to PITCH, and SCALE. NOTE to PITCH alone is left out: it would feed
-     * itself */
-    key = (voice.port ? voice.pitch : voice.note) + (float)knob[WA_MD_PITCH] + voice.p[EVI_FINE] * 0.01f + evi_state(&voice)->bend;
+    /* the pitch that sounds, as the voice makes it: the note (OCTAVE in it) with its glide and the pad's bend, half way
+     * through the block, TUNE, FINE, what the other inputs' slots add to PITCH, and SCALE. NOTE to PITCH alone is left
+     * out: it would feed itself */
+    key = evi_ahead(&voice, n) + (float)knob[WA_MD_PITCH] + voice.p[EVI_FINE] * 0.01f;
     for (i = 0; i < WA_NMOD; i++)
         if (mod_dst[i] == WA_MD_PITCH && mod_src[i] != WA_MS_NOTE)
             key += (float)mod_amt[i] * src[mod_src[i]] * WA_MOD_PITCH_ST;
@@ -662,7 +662,7 @@ void wa_render(int32_t *out, uint32_t n, uint32_t gain_q12, int (*midi_in)(uint3
         evi_tm(&voice, c.bend);
         /* CC5 alone turns it on too: a glide strip sends 0 when it isn't touched. With a switch as well, that decides */
         evi_port(&voice, port_now());
-        mod_block();
+        mod_block(k);
         {
             float ph0 = voice.phase;
             evi_render(&voice, buf, k);

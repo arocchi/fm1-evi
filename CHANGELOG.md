@@ -11,6 +11,7 @@ GitHub Release with that version's section below. `0.0.x` never releases.
 - Controls page (press GLO three times): which CC the bite, the pedal and the other two controls use
 - Glide strips on CC5 turn portamento on and set its time
 - NOTE to BR. LEV. is key tracking for the filter, from -100% to +100%
+- Soft Flute: soft high notes are louder (NOTE to BR. LEV., +30%)
 - DBL TRK is gone: the mod matrix does the same with NOTE to DBL RATE. Presets, projects and codes from 0.9.0 are
   converted, and sound the same
 - Preset codes of sounds that use the mod matrix start with EVI3 and need this version. The others are still EVI2

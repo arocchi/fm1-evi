@@ -58,6 +58,28 @@ midi E0 00 40
 wait 200
 expect dblrate >993
 expect dblrate <1004
+# ...and counts FINE and SCALE: +100 ct; 1 octave below C4, SCALE +50 makes it 50 ct lower
+tap ENV
+expect title Pitch
+expect knob2 FINE
+spin K2 1000
+wait 100
+expect dblrate >1052
+expect dblrate <1065
+spin K2 -1000
+wait 100
+expect dblrate >937
+expect dblrate <949
+spin K2 100
+expect par9 0
+spin K3 50
+expect par10 50
+wait 100
+expect dblrate >965
+expect dblrate <976
+spin K3 -50
+expect par10 0
+tap HOME
 # ...and slides with PORT
 tap PLAY
 wait 50

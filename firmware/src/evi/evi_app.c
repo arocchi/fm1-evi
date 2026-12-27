@@ -428,13 +428,14 @@ static void mod_block(void)
     }
     src[WA_MS_OFF] = 0.0f;
     src[WA_MS_BREATH] = evi_state(&voice)->breath;   /* as the voice has it: after the Breath page */
-    /* the pitch that sounds: OCTAVE (in the note), TUNE, the glide, the pad's bend (a block old), and what the other
-     * inputs' slots add to PITCH. NOTE to PITCH alone is left out: it would feed itself */
-    key = (voice.port ? voice.pitch : voice.note) + (float)knob[WA_MD_PITCH] + evi_state(&voice)->bend;
+    /* the pitch that sounds, as the voice makes it: the note (OCTAVE in it) or its glide, TUNE, FINE, the pad's bend (a
+     * block old), what the other inputs' slots add to PITCH, and SCALE. NOTE to PITCH alone is left out: it would feed
+     * itself */
+    key = (voice.port ? voice.pitch : voice.note) + (float)knob[WA_MD_PITCH] + voice.p[EVI_FINE] * 0.01f + evi_state(&voice)->bend;
     for (i = 0; i < WA_NMOD; i++)
         if (mod_dst[i] == WA_MD_PITCH && mod_src[i] != WA_MS_NOTE)
             key += (float)mod_amt[i] * src[mod_src[i]] * WA_MOD_PITCH_ST;
-    src[WA_MS_NOTE] = (key - 60.0f) * (1.0f / 12.0f);
+    src[WA_MS_NOTE] = (key - 60.0f) * (1.0f + voice.p[EVI_SCALE] * (1.0f / 1200.0f)) * (1.0f / 12.0f);
     wa_state.key = src[WA_MS_NOTE];
     for (d = 0; d < WA_MD_N; d++)
         sum[d] = 0.0f, use[d] = 0;

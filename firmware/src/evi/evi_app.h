@@ -69,7 +69,7 @@ float wa_param_value(int i, int v);    /* the value the voice gets */
 
 /* The mod matrix (the Mod page). Each slot adds amount x source to its destination's knob, and the sum is kept in
  * the knob's range. A source is 0 at rest: the controls and breath go to 1, the note counts octaves from C4 (below it, less
- * than 0), as it sounds: after TUNE, the glide, the bend and the other slots' PITCH. An amount is in hundredths of the knob's range, so up to all of it;
+ * than 0), as it sounds: after TUNE, FINE, SCALE, the glide, the bend and the other slots' PITCH. An amount is in hundredths of the knob's range, so up to all of it;
  * but pitch: fifths of a semitone; DBL RATE: 1/20 of an octave, a ratio; the note to BR. LEV. or DBL RATE: hundredths of
  * an octave per octave, 100 % following it fully. */
 #define WA_NMOD 6                              /* 1..4 the preset's, then ALL1 and ALL2 */

@@ -3,8 +3,9 @@
 A release is a push to `main` whose `VERSION` has no tag yet. The workflow then builds it, tags it and publishes the
 GitHub Release with that version's section below. `0.0.x` never releases.
 
-## Unreleased
+## 0.10.0
 
+- Test versions of EVI as a VST3 plugin and an app for Windows, and as an Android app
 - Mod matrix: the bite sensor, a pedal, two other controls, breath or the note can change 11 settings. Four slots per
   preset, and two for every preset. Press ENV three times
 - Knobs moved by the mod matrix show it: a pie with a slice for each input in its colour, and the current value

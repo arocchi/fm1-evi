@@ -28,7 +28,17 @@ On Windows: `cmake -S plugin -B build/plugin -G "Visual Studio 17 2022" -A x64 -
 
 Android, with its SDK installed and `EVI_JUCE` set to a JUCE checkout: `cd plugin/android && ./gradlew assembleRelease`.
 
-`.github/workflows/plugin.yml` builds the Windows and Android versions.
+`.github/workflows/plugin.yml` builds the Windows and Android versions, and a release attaches them.
+
+A new version of the Android app installs over the old one only if both are signed with the same key. To make one, once:
+
+```
+keytool -genkeypair -keystore evi.keystore -alias evi -keyalg RSA -keysize 3072 -validity 10000
+base64 -w0 evi.keystore
+```
+
+Save the second command's output as the repository secret `ANDROID_KEYSTORE`, and the password as `ANDROID_KEYSTORE_PASSWORD`.
+Keep a copy of the file and of the password: they can't be replaced. Without the secrets, a release has no Android app.
 
 ## How it works
 

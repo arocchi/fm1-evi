@@ -44,6 +44,12 @@ ones I set by ear.
 
 If you own a Crumar EVI and want to help, please [open an issue](https://github.com/arocchi/fm1-evi/issues).
 
+## On a computer or a phone
+
+There are test versions of EVI as a VST3 plugin and an app for Windows, and as an Android app, on the
+[Releases page](https://github.com/arocchi/fm1-evi/releases). They have the same panel, sounds and mod matrix as the firmware.
+See [plugin/README.md](plugin/README.md).
+
 ## Installing
 
 You need an FM-1, a USB data cable, and Chrome or Edge.
@@ -108,6 +114,8 @@ far it can go and bright for where it is now. The number shows the current value
 number's colour changes from one to the next once a second, and stays longer on the ones that move it more.
 
 For example, BITE to BR. LEV. at +1.0 on Growly Old Sax stops high notes from dropping an octave while you bite.
+
+An EWI USB sends its bite as pitch bend. To use it here, set **Bite CC2** to modulation (CC1) in Akai's Aria software.
 
 BITE is on CC1, PEDAL on CC4, and AUX 1 and AUX 2 are off. To change that, press GLO three times to open Controls: it shows
 the MIDI messages coming in, and each knob picks a CC or aftertouch. This is the same for every preset.

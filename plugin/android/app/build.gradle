@@ -56,11 +56,23 @@ android {
         ]
     }
 
-    // signed with this machine's debug key: for trying it, not for a store
+    // signed with the key in EVI_KEYSTORE (alias evi), so that a new version installs over the old one; without it, with
+    // this machine's debug key: for trying it
+    def keystore = System.getenv('EVI_KEYSTORE')
+    if (keystore) {
+        signingConfigs {
+            evi {
+                storeFile = file(keystore)
+                storePassword = System.getenv('EVI_KEYSTORE_PASSWORD')
+                keyAlias = 'evi'
+                keyPassword = System.getenv('EVI_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled = false
-            signingConfig = signingConfigs.debug
+            signingConfig = keystore ? signingConfigs.evi : signingConfigs.debug
         }
     }
 }

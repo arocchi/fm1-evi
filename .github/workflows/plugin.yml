@@ -1,17 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# EVI as a VST3 and app for Windows, and as an Android app: built, tested, and kept with the run (nothing is released).
+# EVI as a VST3 and app for Windows, and as an Android app: built, tested, and kept with the run. release.yml calls it
+# for a release, and attaches what it built.
 name: Plugin and Android app
 
 on:
   push:
     branches: [plugin]
+  workflow_call:
+    secrets:                          # the key every release of the app is signed with (plugin/README.md)
+      ANDROID_KEYSTORE:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: plugin-${{ github.ref }}
+  group: plugin-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -65,7 +72,14 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.1.13356709" "cmake;3.31.0" "platforms;android-35" "build-tools;35.0.0" > /dev/null
       - name: Build
         working-directory: plugin/android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          EVI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/evi.keystore"
+            export EVI_KEYSTORE="$RUNNER_TEMP/evi.keystore"
+          fi
           ./gradlew --no-daemon assembleRelease
           mkdir -p ../../dist && cp app/build/outputs/apk/release/app-release.apk ../../dist/EVI-android.apk
       - uses: actions/upload-artifact@v7

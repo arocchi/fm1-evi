@@ -101,12 +101,12 @@ and you can pick another CC or aftertouch. Pitch bend works as the TM pad of the
 The Mod page (press ENV three times) lets the bite sensor, a pedal, the breath or the note change other settings. It has six slots:
 1 to 4 are saved with the preset, and ALL1 and ALL2 work on every preset. Pick a slot with KNOB 1, then set:
 
-- **SOURCE**: BITE, BREATH, NOTE, PEDAL, AUX 1 or AUX 2. The screen shows the CC of each, like BITE (CC1). Pitch bend always goes to the TM pad.
+- **SOURCE**: BREATH, BITE, NOTE, PEDAL, AUX 1 or AUX 2. The screen shows the CC of each, like BITE (CC1). Pitch bend always goes to the TM pad.
 - **DEST**: BR. LEV., RES., S.E.D., DRIVE, pitch, VOL., DBL depth, DBL rate, delay mix, reverb mix or PORT.
 - **AMOUNT**: how far the setting moves at full bite or full breath. It can be negative. For NOTE, it is the change per octave,
   starting from C4.
 
-NOTE is the pitch you hear, with OCTAVE, TUNE, portamento, pitch bend and other slots that move the pitch. To BR. LEV., +100% is full key tracking: the
+NOTE changes nothing at C4: it adds above it and subtracts below. So set the knob while you play C4. NOTE is the pitch you hear, with OCTAVE, TUNE, portamento, pitch bend and other slots that move the pitch. To BR. LEV., +100% is full key tracking: the
 filter goes up an octave when the note does. To DBL rate, +100% doubles the rate every octave, as in Pastorius.
 
 Each input has its own colour. On the other pages, a knob that inputs are moving shows a pie: one slice per input, dark for how

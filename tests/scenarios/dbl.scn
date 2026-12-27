@@ -107,7 +107,6 @@ expect val4 +70%
 wait 1500
 shot dbl_note.png
 turn K2 -1
-turn K2 -1
 expect val2 BITE
 spin K4 -50
 expect val4 x2.00
@@ -119,7 +118,7 @@ midi B0 02 64
 midi 90 54 64
 wait 200
 turn K1 1
-turn K2 1
+turn K2 2
 turn K3 4
 expect val3 PITCH
 spin K4 60
@@ -129,7 +128,6 @@ wait 300
 expect dblrate >3985
 expect dblrate <4006
 midi B0 01 00
-turn K2 1
 turn K2 1
 expect val2 NOTE
 wait 300

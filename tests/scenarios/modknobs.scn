@@ -8,14 +8,14 @@ midi 90 51 64
 tap ENV
 tap ENV
 tap ENV
-turn K2 1
+turn K2 2
 spin K4 12
 turn K1 1
 turn K2 4
 turn K3 1
 spin K4 -25
 turn K1 1
-turn K2 1
+turn K2 2
 turn K3 2
 spin K4 15
 turn K1 2
@@ -109,7 +109,7 @@ tap ENV
 tap ENV
 tap ENV
 turn K1 -6
-turn K2 1
+turn K2 2
 spin K4 20
 turn K1 3
 expect val1 4
@@ -137,7 +137,7 @@ turn PRESET 1
 expect par102 0
 expect par105 3
 import
-expect par86 1
+expect par86 2
 expect par88 20
 expect par102 4
 expect par104 -25

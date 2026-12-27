@@ -21,7 +21,7 @@ shot mod-off.png
 midi B0 02 64
 midi 90 51 64
 wait 200
-turn K2 1
+turn K2 2
 expect val2 BITE
 expect val3 BR._LEV.
 spin K4 10
@@ -52,7 +52,6 @@ expect cutoff >480
 expect cutoff <540
 # NOTE to BR. LEV., in hundredths of full tracking: A5 is 1.75 octaves up, so half of that; TUNE counts
 turn K2 1
-turn K2 1
 expect val2 NOTE
 spin K4 40
 expect val4 +50%
@@ -73,12 +72,11 @@ tap ENV
 expect title Mod
 spin K4 -40
 turn K2 -1
-turn K2 -1
 expect val2 BITE
 # off again: the knob's own value
 midi B0 01 7F
 wait 100
-turn K2 -1
+turn K2 -2
 expect val2 OFF
 wait 50
 expect cutoff >480
@@ -87,7 +85,7 @@ midi B0 01 00
 # ALL: BITE to pitch, in semitones; kept from preset to preset
 turn K1 4
 expect val1 ALL1
-turn K2 1
+turn K2 2
 turn K3 4
 expect val3 PITCH
 spin K4 10
@@ -100,14 +98,14 @@ expect stale 0
 shot mod-pitch.png
 turn PRESET -3
 expect preset 3
-expect par95 1
+expect par95 2
 expect par96 4
 expect par97 10
 expect par86 0
 expect edited 0
 expect pitch >8290
 expect pitch <8310
-turn K2 -1
+turn K2 -2
 wait 100
 expect pitch >8090
 expect pitch <8110
@@ -124,7 +122,7 @@ spin K4 5
 expect val4 +5%
 wait 200
 shot mod-note.png
-turn K2 -1
+turn K2 -2
 expect val2 BREATH
 turn K3 9
 expect val3 REV_MIX
@@ -133,7 +131,7 @@ expect val4 +10_dB
 wait 100
 expect stale 0
 shot mod-breath.png
-turn K2 -3
+turn K2 -1
 expect val2 OFF
 midi 80 51 40
 midi B0 02 00
@@ -141,7 +139,7 @@ midi B0 02 00
 turn PRESET 3
 turn K1 -6
 expect val1 1
-turn K2 1
+turn K2 2
 turn K3 8
 expect val3 DLY_MIX
 spin K4 -7
@@ -156,7 +154,7 @@ expect edited 0
 turn PRESET -1
 expect par86 0
 import
-expect par86 1
+expect par86 2
 expect par87 8
 expect par88 -7
 expect msg0 IMPORTED
@@ -173,12 +171,12 @@ expect par86 0
 expect par88 0
 turn PRESET 40
 expect preset 65
-expect par86 1
+expect par86 2
 wait 5000
 reboot
 wait 200
 expect preset 65
-expect par86 1
+expect par86 2
 expect par88 -7
 expect edited 0
 oldproject 9
@@ -225,7 +223,7 @@ expect val2 AUX_2
 turn K3 4
 spin K4 10
 turn K1 1
-turn K2 1
+turn K2 2
 expect val2 BITE
 turn K3 4
 spin K4 5

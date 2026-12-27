@@ -38,7 +38,7 @@ static const char *const NAME[P_NPARAMS] = {
 };
 static const char *const RV_TYPE[WF_RV_NTYPE] = {"CLOUD", "HALL", "PLATE", "ROOM", "SHIMMER"};
 
-const char *const WA_MOD_SRC[WA_MS_N] = {"OFF", "BITE", "BREATH", "NOTE", "PEDAL", "AUX 1", "AUX 2"};
+const char *const WA_MOD_SRC[WA_MS_N] = {"OFF", "BREATH", "BITE", "NOTE", "PEDAL", "AUX 1", "AUX 2"};
 const char *const WA_MOD_DST[WA_MD_N] = {"BR. LEV.", "RES.", "S.E.D.", "DRIVE", "PITCH", "VOL.", "DBL DPTH", "DBL RATE",
                                          "DLY MIX", "REV MIX", "PORT"};
 const uint8_t WA_MOD_PAR[WA_MD_N] = {P_BRLEV, P_RES, P_SED, P_DRIVE, P_TUNE, P_VOL, EVI_CAL_DBLDEPTH, EVI_CAL_DBLRATE,

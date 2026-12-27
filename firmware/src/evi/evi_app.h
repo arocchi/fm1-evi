@@ -76,7 +76,7 @@ float wa_param_value(int i, int v);    /* the value the voice gets */
 extern const uint8_t WA_MOD_AT[WA_NMOD];       /* each slot's source; its destination and amount follow */
 int wa_mod_slot(int k);                        /* the slot a setting belongs to, -1 none */
 float wa_mod_full(int slot);                   /* what a slot adds with its input at full, in its destination's units (the note: 0) */
-enum { WA_MS_OFF, WA_MS_BITE, WA_MS_BREATH, WA_MS_NOTE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2, WA_MS_N };
+enum { WA_MS_OFF, WA_MS_BREATH, WA_MS_BITE, WA_MS_NOTE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2, WA_MS_N };
 #define WA_NCTL 4                              /* bite, pedal, aux 1, aux 2: P_CBITE.. */
 enum { WA_MD_BRLEV, WA_MD_RES, WA_MD_SED, WA_MD_DRIVE, WA_MD_PITCH, WA_MD_VOL, WA_MD_DBLDEPTH, WA_MD_DBLRATE,
        WA_MD_DLMIX, WA_MD_RVMIX, WA_MD_PORT, WA_MD_N };

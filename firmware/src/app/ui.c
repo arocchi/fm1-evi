@@ -102,9 +102,11 @@ static const theme_t THEMES[1] = {
 #define K_MID RGB(163, 162, 156)
 #define K_RED RGB(255, 59, 47)
 
-/* the mod matrix's sources, each its own colour wherever it shows (WA_MS_*): off, bite, breath, note, pedal, aux 1, 2 */
-static const uint8_t SRC_RGB[WA_MS_N][3] = {{236, 235, 230}, {61, 255, 110}, {255, 59, 47}, {236, 235, 230},
-                                            {255, 61, 165}, {255, 229, 61}, {185, 138, 255}};
+/* the mod matrix's sources, each its own colour wherever it shows (WA_MS_*): off, breath, bite, note, pedal, aux 1, 2.
+ * Not red, which warns, nor orange, the knob being turned */
+static const uint8_t SRC_RGB[WA_MS_N][3] = {{236, 235, 230}, {70, 140, 255}, {61, 255, 110}, {255, 236, 60},
+                                            {255, 61, 165}, {50, 230, 240}, {200, 120, 255}};
+#define K_BREATH src_col(WA_MS_BREATH)
 static const uint8_t CTL_SRC[WA_NCTL] = {WA_MS_BITE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2};
 static uint16_t src_col(int s) { return RGB(SRC_RGB[s][0], SRC_RGB[s][1], SRC_RGB[s][2]); }
 
@@ -995,7 +997,7 @@ static void kmod_step(kmod_t *m, int k)
         if (!q[0] || !q[2] || q[1] != m->d)
             continue;
         w[q[0]] += (uint32_t)(q[2] < 0 ? -q[2] : q[2]) * src_now(q[0]);
-        m->pie[n].c = q[0] == WA_MS_NOTE ? RGB(168, 170, 176) : src_col(q[0]);     /* (not the pointer's white) */
+        m->pie[n].c = src_col(q[0]);
         x = wa_mod_full(i) * span;                  /* (the note has no full: 0) */
         if (x < 0.0f)
             m->pie[n].fa = fdown, m->pie[n].fb = fdown = fm_clampf(fdown + x, 0.0f, 1.0f);
@@ -1150,7 +1152,7 @@ static void wave_places(int32_t cx, int w, uint32_t fade)
 /* Mod: a source, a control with what it comes on (the Controls page's): "BITE (CC1)" */
 static void source_text(int s, char *t)
 {
-    static const int8_t CTL[WA_MS_N] = {-1, 0, -1, -1, 1, 2, 3};
+    static const int8_t CTL[WA_MS_N] = {-1, -1, 0, -1, 1, 2, 3};
     s_cpy(t, WA_MOD_SRC[s]);
     if (CTL[s] < 0)
         return;
@@ -1272,7 +1274,7 @@ static void draw_knob(int i, int hot)
         }
         text_c(cx, 4, &FONT_XS, label, K_MID);
         text_c(cx, 24, &FONT_M, big, hot ? K_HOT : K_TEXT);
-        disc((float)sx + 2.5f, 63.0f, 2.6f, fresh ? K_RED : RGB(58, 59, 63), 256u);
+        disc((float)sx + 2.5f, 63.0f, 2.6f, fresh ? K_BREATH : RGB(58, 59, 63), 256u);
         cv_text(sx + 9, 56, &FONT_XS, sub, K_DIM);
         return;
     }
@@ -1328,6 +1330,8 @@ static void draw_knob(int i, int hot)
             text_c(cx, 40 + 20 * j, &FONT_XS, t, k == WA_MOD_AT[ui.slot] && at + j ? mix565(K_BG, src_col(at + j), j ? 0.6f : 1.0f)
                                                  : j || off ? K_DIM : hot ? K_HOT : K_TEXT);
         }
+        if (k == WA_MOD_AT[ui.slot] && at == WA_MS_NOTE)         /* the note it leaves alone */
+            text_c(cx, 77, &FONT_XS, "0 at C4", K_MID);
         return;
     }
     case KD_AMOUNT:                                 /* Mod: nothing at 12 o'clock */
@@ -1465,14 +1469,14 @@ static void draw_strip(void)
     cv_text(8, y + 1, &FONT_XS, "MIDI", K_TEXT);
     wa_param_text(P_MIDICH, proj.par[P_MIDICH], t);
     cv_text(8, y + 13, &FONT_XS, t, wa_state.midi_seen ? K_MID : K_DIM);
-    disc(48.0f, (float)y + 13.0f, 6.5f, K_RED, (uint32_t)(b * 70.0f));                 /* its glow */
-    disc(48.0f, (float)y + 13.0f, 4.0f, mix565(RGB(70, 22, 18), K_RED, 0.15f + 0.85f * b), 256u);
+    disc(48.0f, (float)y + 13.0f, 6.5f, K_BREATH, (uint32_t)(b * 70.0f));                 /* its glow */
+    disc(48.0f, (float)y + 13.0f, 4.0f, mix565(mix565(K_BG, K_BREATH, 0.27f), K_BREATH, 0.15f + 0.85f * b), 256u);
     cv_round(60, y + 7, 142, 5, 2, K_TRACK);
     if (wb > 2)
-        cv_round(60, y + 7, wb, 5, 2, K_RED);
+        cv_round(60, y + 7, wb, 5, 2, K_BREATH);
     cv_round(60, y + 16, 142, 5, 2, K_TRACK);
     if (wc > 2)
-        cv_round(60, y + 16, wc, 5, 2, K_BLUE);
+        cv_round(60, y + 16, wc, 5, 2, K_MID);
     if (wa_state.top >= 0) {                        /* the note played (not bent, not tuned) */
         note_text((int)(wa_state.note + 0.5f + 1200.0f) - 1200, t);
         text_r(234, y, &FONT_M, t, wa_state.gate > 0.5f ? K_TEXT : K_DIM);
@@ -1645,7 +1649,7 @@ static void low_breath(void)
     cv_rect(14, 8, 1, 69, RGB(58, 59, 63));
     for (k = 15; k < 15 + (int32_t)(zero * 213.0f); k++)
         for (i = 8.0f; i < 76.0f; i += 1.0f)
-            blend(k, (int32_t)i, K_RED, 30u);
+            blend(k, (int32_t)i, K_BREATH, 30u);
     for (i = 0.0f; i <= 1.0f; i += 1.0f / 64.0f)     /* straight through, for comparison */
         if (((int32_t)(i * 64.0f)) % 4 < 2)
             blend(14 + (int32_t)(i * 213.0f), 76 - (int32_t)(i * 68.0f), RGB(70, 71, 75), 256u);
@@ -1659,8 +1663,8 @@ static void low_breath(void)
             full = k;
             break;
         }
-    seg(14.0f + in * 213.0f, 76.0f, 14.0f + in * 213.0f, 76.0f - used * 68.0f, 1.0f, K_RED, 150u);
-    disc(14.0f + in * 213.0f, 76.0f - used * 68.0f, 3.5f, K_RED, 256u);
+    seg(14.0f + in * 213.0f, 76.0f, 14.0f + in * 213.0f, 76.0f - used * 68.0f, 1.0f, K_BREATH, 150u);
+    disc(14.0f + in * 213.0f, 76.0f - used * 68.0f, 3.5f, K_BREATH, 256u);
     /* labels where the curve isn't: top left (it starts low), bottom right (it ends high) */
     s_cpy(t, "USED ");
     itoa_u((uint32_t)(used * 100.0f + 0.5f), t + 5);
@@ -1751,7 +1755,7 @@ static void low_setup(void)
             itoa_u(m->d1, kind + 2);
             itoa_u(m->d2, val);
             if (m->d1 == (uint32_t)proj.par[P_BSRC])
-                note = "breath", dot = K_RED;
+                note = "breath", dot = K_BREATH;
             else if (m->d1 == (uint32_t)proj.par[P_PSRC])
                 note = "portamento button", dot = K_ACC;
             else if ((c = ctl_named((int)m->d1)) != 0)
@@ -1763,18 +1767,18 @@ static void low_setup(void)
         } else if (ty == 0x90u || ty == 0x80u) {
             s_cpy(kind, "NOTE");
             note_text((int)m->d1, val);
-            note = ty == 0x90u && m->d2 ? "on" : "off";
+            note = ty == 0x90u && m->d2 ? "on" : "off", dot = src_col(WA_MS_NOTE);
         } else if (ty == 0xE0u) {
             int b = (int)((uint32_t)m->d2 << 7 | m->d1) - 8192;
             s_cpy(kind, "BEND");
             val[0] = b < 0 ? '-' : '+';
             itoa_u((uint32_t)((b < 0 ? -b : b) * 100 / 8192), val + 1);
-            note = "the TM pad", dot = K_BLUE;
+            note = "the TM pad", dot = K_TEXT;
         } else if (ty == 0xD0u) {
             s_cpy(kind, "PRESS");
             itoa_u(m->d1, val);
             note = proj.par[P_BSRC] >= 128 ? "breath" : (c = ctl_named(128)) != 0 ? c : "";
-            dot = proj.par[P_BSRC] >= 128 || !ctl_named(128) ? K_RED : ctl_col(128);
+            dot = proj.par[P_BSRC] >= 128 || !ctl_named(128) ? K_BREATH : ctl_col(128);
         } else {
             s_cpy(kind, "MIDI");
         }
@@ -2000,7 +2004,7 @@ static void low_fxrev3(void)
         px = nx, py = ny;
     }
     if (b > 0.0f)
-        disc(x0 + b * xw, y0 - 6.0206f * fm_log2f(wf_breath_send(a, b)) * (1.0f / 36.0f) * (y1 - y0), 3.5f, K_RED, 256u);
+        disc(x0 + b * xw, y0 - 6.0206f * fm_log2f(wf_breath_send(a, b)) * (1.0f / 36.0f) * (y1 - y0), 3.5f, K_BREATH, 256u);
     cv_text(14, 1, &FONT_XS, "REVERB AMOUNT", K_MID);
     s_cpy(t, "WET ");
     mix_db(proj.par[P_RVMIX], t + 4);

@@ -26,6 +26,7 @@ static void slew_4_to_5(int16_t *par)
 /* DBL before PROJ_FORMAT 8 and BANK_FORMAT 7: DBL DPTH went to 48 %, and there was no DBL LFO:
  * dbl_upgrade (share.inc). A DBL LFO of 0, a first model since dropped, is out of range, so it reads as the triangle */
 static void dbl_upgrade(int16_t *par);
+static void track_upgrade(int16_t *par);         /* 0.9.0's DBL TRK, now a mod slot; 0 in a sound from since */
 static uint32_t project_format;         /* the format it was saved in */
 static int project_valid(int bytes)
 {
@@ -45,6 +46,7 @@ static int project_valid(int bytes)
         if (i >= have || proj.par[i] < p->lo || proj.par[i] > p->hi)
             proj.par[i] = p->def;
     }
+    track_upgrade(proj.par);
     return 1;
 }
 
@@ -165,6 +167,8 @@ static int bank_read(int b)
         }
         bank.format = BANK_FORMAT;       /* (in flash with the next save) */
     }
+    for (i = 0; i < BANK_N; i++)
+        track_upgrade(bank.p[i].par);
     bank.magic = BANK_MAGIC;
     bank.npar = P_NPARAMS;
     bank_at = b;

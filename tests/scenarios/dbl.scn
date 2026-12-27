@@ -1,4 +1,4 @@
-# DBL's four settings (Model 4): each saved with its preset; sounds saved before DBL LFO are brought up to date
+# DBL's settings (Model 4): each saved with its preset; sounds saved before DBL LFO are brought up to date
 wait 200
 tap SEL
 tap SEL
@@ -8,18 +8,14 @@ expect title Model
 expect knob1 DBL_LFO
 expect knob2 DBL_RATE
 expect knob3 DBL_DPTH
-expect knob4 DBL_TRK
 expect val1 TRI
 expect val3 35%
-expect val4 0%
 shot dbl_tri.png
 spin K3 2000
 expect val3 100%
 turn K1 1
 expect val1 SAW
 shot dbl_saw.png
-spin K4 2000
-expect val4 100%
 expect par38 2
 expect edited 1
 turn PRESET 1
@@ -36,3 +32,57 @@ expect par38 1
 import
 expect par38 2
 expect par27 1000
+# Pastorius: the rate follows the note, by a mod slot: twice as fast an octave up, from C4 as it sounds (two octaves down)
+turn PRESET -40
+turn PRESET 4
+expect name Pastorius
+expect par86 3
+expect par87 7
+expect par88 100
+midi B0 02 64
+midi 90 54 64
+wait 200
+expect dblrate >1990
+expect dblrate <2006
+midi 90 48 64
+midi 80 54 40
+wait 200
+expect dblrate >993
+expect dblrate <1004
+# ...and slides with PORT
+tap PLAY
+wait 50
+midi 90 54 64
+wait 60
+expect dblrate >1010
+expect dblrate <1900
+wait 2000
+expect dblrate >1990
+expect dblrate <2006
+tap PLAY
+midi 80 54 40
+midi 80 48 40
+midi B0 02 00
+tap ENV
+tap ENV
+tap ENV
+expect title Mod
+turn K1 -6
+expect val2 NOTE
+expect val3 DBL_RATE
+expect val4 +100%
+spin K4 -30
+expect val4 +70%
+wait 1500
+shot dbl_note.png
+turn K2 -1
+turn K2 -1
+expect val2 BITE
+spin K4 -50
+expect val4 x2.00
+# 0.9.0's DBL TRK, in a code: a slot
+import EVI2AUJQAVVWTADGB4ZEBEIVKQGA22NUZC73GQAG6BJFPFZKNRDVGRCPAKGIZMTENBJJNADEB4NW
+expect par28 0
+expect par86 3
+expect par87 7
+expect par88 37

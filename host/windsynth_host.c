@@ -61,6 +61,7 @@
  *   oldpreset SLOT FORMAT K V    a preset saved over a factory slot by an older version, setting K at V
  *   olddbl SLOT ON                DBL up or down as saved before DBL LFO, with DBL DPTH 0.35 on its old scale (the project too)
  *   zerolfo SLOT                  DBL LFO 0, a value since dropped, in a preset and the project
+ *   oldtrack SLOT V               DBL TRK at V, as 0.9.0 saved it, in a preset and the project
  *   oldslew SLOT V                BR SLEW as saved by BANK_FORMAT 5 (the project: 71)
  *   playing SLOT                  the preset the saved project names
  *   words W1 W2 W3 W4             the Save page's words, by number
@@ -481,6 +482,8 @@ static int expect(const char *what, const char *val)
         got = (int)(wa_state.cutoff + 0.5f);
     else if (!strcmp(what, "port"))               /* the portamento button as the voice has it */
         got = wa_state.port;
+    else if (!strcmp(what, "dblrate"))            /* mHz, as the slots have it */
+        got = (int)(50.0f + 7.95f * wa_state.mod[WA_MD_DBLRATE] + 0.5f);
     else if (!strcmp(what, "pitch"))              /* x 100: as the oscillator plays it (TM, tune, portamento) */
         got = (int)(wa_state.pitch * 100.0f + (wa_state.pitch < 0.0f ? -0.5f : 0.5f));
     else if (!strcmp(what, "level"))
@@ -802,6 +805,16 @@ int main(int argc, char **argv)
             par[P_SW_DBL] = q->par[P_SW_DBL] = (int16_t)atoi(b);
             par[EVI_CAL_DBLDEPTH] = q->par[EVI_CAL_DBLDEPTH] = 729;
             par[EVI_CAL_DBLWAVE] = q->par[EVI_CAL_DBLWAVE] = 0;
+        } else if (!strcmp(cmd, "oldtrack")) {     /* SLOT V: 0.9.0's DBL TRK in a preset of the player's and in the project, no slots */
+            int16_t *par[2];
+            int i, j;
+            par[0] = ((bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(atoi(a) / BANK_N)])->p[atoi(a) % BANK_N].par;
+            par[1] = ((project_t *)(void *)store[OBJ_PROJ])->par;
+            for (i = 0; i < 2; i++) {
+                for (j = 0; j < 4; j++)
+                    par[i][WA_MOD_AT[j]] = 0;
+                par[i][EVI_CAL_DBLTRACK] = (int16_t)atoi(b);
+            }
         } else if (!strcmp(cmd, "zerolfo")) {      /* SLOT: DBL LFO 0 in it and in the project, their formats left */
             ((bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(atoi(a) / BANK_N)])->p[atoi(a) % BANK_N].par[EVI_CAL_DBLWAVE] = 0;
             ((project_t *)(void *)store[OBJ_PROJ])->par[EVI_CAL_DBLWAVE] = 0;

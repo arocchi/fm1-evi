@@ -19,7 +19,7 @@ static const char *const NAME[P_NPARAMS] = {
     [EVI_CAL_VCALAW] = "VCA LAW", [EVI_CAL_REST] = "REST", [EVI_CAL_LEVOCT] = "LEV RNG",
     [EVI_CAL_DRIVE] = "DRIVE", [EVI_CAL_ASYM] = "ASYM", [EVI_CAL_RESMAX] = "RES MAX",
     [EVI_CAL_RESCOMP] = "RES CMP", [EVI_CAL_RECT] = "RECT", [EVI_CAL_DBLRATE] = "DBL RATE",
-    [EVI_CAL_DBLDEPTH] = "DBL DPTH", [EVI_CAL_DBLTRACK] = "DBL TRK", [EVI_CAL_TMPW] = "TM>PW",
+    [EVI_CAL_DBLDEPTH] = "DBL DPTH", [EVI_CAL_DBLTRACK] = "", [EVI_CAL_TMPW] = "TM>PW",
     [EVI_CAL_TMRANGE] = "RANGE", [EVI_CAL_TMHP] = "TM RET", [EVI_CAL_BRCURVE] = "CURVE",
     [EVI_CAL_BRSLEW] = "BR SLEW", [EVI_CAL_PORTMIN] = "PORT MIN", [EVI_CAL_PORTMAX] = "PORT MAX",
     [EVI_CAL_OUT] = "OUTPUT", [EVI_CAL_KNEE] = "KNEE", [EVI_CAL_DBLWAVE] = "DBL LFO",
@@ -217,18 +217,52 @@ static char *put_f(char *b, float x, int d)
 static uint8_t mod_src[WA_NMOD], mod_dst[WA_NMOD];
 static int8_t mod_amt[WA_NMOD];
 
+/* what one step of an amount does with its source at full (the note: per octave), in the destination's units. The
+ * note's tracking is in hundredths, 100 following it fully: an octave of cutoff, or twice the DBL rate, an octave.
+ * DBL RATE's is in octaves: the slots multiply it. */
+static float mod_step(int s, int d)
+{
+    const wa_param_t *p = &PARAMS[WA_MOD_PAR[d]];
+    if (d == WA_MD_PITCH)
+        return WA_MOD_PITCH_ST;
+    if (d == WA_MD_DBLRATE)
+        return s == WA_MS_NOTE ? 0.01f : 0.05f;
+    if (d == WA_MD_BRLEV && s == WA_MS_NOTE)
+        return 1.0f / voice.p[EVI_CAL_LEVOCT];
+    return (float)(p->hi - p->lo) * 0.01f;
+}
+
+/* DBL RATE's knob at v, `oct` octaves up: on the knob's scale (past its ends too, as far as the voice goes) */
+static float rate_up(float v, float oct)
+{
+    const evi_param_info_t *e = evi_param_info(EVI_CAL_DBLRATE);
+    float hz = (e->lo + (e->hi - e->lo) * v * 0.001f) * fm_exp2f(oct);
+    hz = hz < 0.01f ? 0.01f : hz > 64.0f ? 64.0f : hz;
+    return (hz - e->lo) / (e->hi - e->lo) * 1000.0f;
+}
+
 /* an amount, in its destination's units */
-static void amount_text(int d, int v, char *t)
+static void amount_text(int src, int d, int v, char *t)
 {
     float x;
     if (!v) {
         put_s(t, "0");
         return;
     }
+    if (d == WA_MD_DBLRATE && src != WA_MS_NOTE) {   /* times as fast */
+        x = fm_exp2f((float)v * 0.05f);
+        *t++ = 'x';
+        put_f(t, x, x < 9.95f ? 2 : 1);
+        return;
+    }
     *t++ = v < 0 ? '-' : '+';
     v = v < 0 ? -v : v;
+    if (src == WA_MS_NOTE && (d == WA_MD_BRLEV || d == WA_MD_DBLRATE)) {
+        put_s(put_u(t, (uint32_t)v), "%");
+        return;
+    }
     switch (d) {
-    case WA_MD_DRIVE: case WA_MD_DBLRATE:
+    case WA_MD_DRIVE:
         x = wa_param_value(WA_MOD_PAR[d], 10 * v) - wa_param_value(WA_MOD_PAR[d], 0);
         put_f(t, x, 2);
         return;
@@ -250,7 +284,7 @@ void wa_param_text(int i, int v, char *t)
         else if (w == 1)
             put_s(t, WA_MOD_DST[v >= 0 && v < WA_MD_N ? v : 0]);
         else
-            amount_text(mod_dst[s], v, t);
+            amount_text(mod_src[s], mod_dst[s], v, t);
         return;
     }
     switch (i) {
@@ -306,7 +340,7 @@ void wa_param_text(int i, int v, char *t)
     }
     case P_RVPRE: case P_DLTIME: put_s(put_u(t, (uint32_t)v), " ms"); return;
     case EVI_CAL_DBLWAVE: put_s(t, v == 1 ? "TRI" : "SAW"); return;
-    case EVI_CAL_DBLDEPTH: case EVI_CAL_DBLTRACK:
+    case EVI_CAL_DBLDEPTH:
         put_s(put_u(t, (uint32_t)(wa_param_value(i, v) * 100.0f + 0.5f)), "%");
         return;
     case EVI_CAL_DRIVE: put_f(t, wa_param_value(i, v), 2); return;
@@ -354,7 +388,7 @@ static void mod_put(int d, float v, int held)        /* v: in the setting's unit
 {
     int k = WA_MOD_PAR[d];
     const wa_param_t *p = &PARAMS[k];
-    if (d != WA_MD_PITCH)                            /* (its sum is in semitones, on top of TUNE) */
+    if (d != WA_MD_PITCH && d != WA_MD_DBLRATE)      /* (pitch: semitones on top of TUNE; the rate: rate_up's limits) */
         v = v < (float)p->lo ? (float)p->lo : v > (float)p->hi ? (float)p->hi : v;
     wa_state.mod[d] = d == WA_MD_PITCH ? v - (float)knob[d] : v;
     if (d == WA_MD_PORT) {
@@ -376,7 +410,7 @@ static void mod_put(int d, float v, int held)        /* v: in the setting's unit
         voice.p[k] = e->lo + (e->hi - e->lo) * v * 0.001f;
     }
 }
-static void mod_block(const wc_out_t *c)
+static void mod_block(void)
 {
     static const uint8_t CTL_SRC[WA_NCTL] = {WA_MS_BITE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2};
     static uint8_t on[WA_MD_N];
@@ -394,16 +428,21 @@ static void mod_block(const wc_out_t *c)
     }
     src[WA_MS_OFF] = 0.0f;
     src[WA_MS_BREATH] = evi_state(&voice)->breath;   /* as the voice has it: after the Breath page */
-    src[WA_MS_NOTE] = wc_top_note() >= 0 ? (c->note - 60.0f) * (1.0f / 12.0f) : 0.0f;
+    /* the pitch that sounds, less the pad's bend: the glide and TUNE count, as OCTAVE does (it is in the note). Not
+     * the slots' own PITCH, which may come from here */
+    src[WA_MS_NOTE] = ((voice.port ? voice.pitch : voice.note) + (float)knob[WA_MD_PITCH] - 60.0f) * (1.0f / 12.0f);
+    wa_state.key = src[WA_MS_NOTE];
     for (d = 0; d < WA_MD_N; d++)
         sum[d] = 0.0f, use[d] = 0;
     for (i = 0; i < WA_NMOD; i++) {
         float add = 0.0f;
         if (mod_src[i] && mod_amt[i]) {
-            const wa_param_t *p = &PARAMS[WA_MOD_PAR[mod_dst[i]]];
-            add = (float)mod_amt[i] * src[mod_src[i]] * (mod_dst[i] == WA_MD_PITCH ? WA_MOD_PITCH_ST : (float)(p->hi - p->lo) * 0.01f);
-            sum[mod_dst[i]] += add;
-            use[mod_dst[i]] = 1;
+            d = mod_dst[i];
+            add = (float)mod_amt[i] * src[mod_src[i]] * mod_step(mod_src[i], d);
+            if (d == WA_MD_DBLRATE)                  /* what this one adds to the rate the others have made */
+                add = rate_up((float)knob[d] + sum[d], add) - ((float)knob[d] + sum[d]);
+            sum[d] += add;
+            use[d] = 1;
         }
         wa_state.slot[i] = add;
     }
@@ -416,6 +455,15 @@ static void mod_block(const wc_out_t *c)
             wa_state.mod[d] = d == WA_MD_PITCH ? 0.0f : (float)knob[d];
         on[d] = use[d];
     }
+}
+
+float wa_mod_full(int i)
+{
+    int s = mod_src[i], d = mod_dst[i];
+    float x = (float)mod_amt[i] * mod_step(s, d);
+    if (!s || s == WA_MS_NOTE)
+        return 0.0f;
+    return d == WA_MD_DBLRATE ? rate_up((float)knob[d], x) - (float)knob[d] : x;
 }
 
 void wa_set(int k, int v)
@@ -609,7 +657,7 @@ void wa_render(int32_t *out, uint32_t n, uint32_t gain_q12, int (*midi_in)(uint3
         evi_tm(&voice, c.bend);
         /* CC5 alone turns it on too: a glide strip sends 0 when it isn't touched. With a switch as well, that decides */
         evi_port(&voice, port_now());
-        mod_block(&c);
+        mod_block();
         {
             float ph0 = voice.phase;
             evi_render(&voice, buf, k);

@@ -69,10 +69,13 @@ float wa_param_value(int i, int v);    /* the value the voice gets */
 
 /* The mod matrix (the Mod page). Each slot adds amount x source to its destination's knob, and the sum is kept in
  * the knob's range. A source is 0 at rest: the controls and breath go to 1, the note counts octaves from C4 (below it, less
- * than 0). An amount is in hundredths of the knob's range (pitch: fifths of a semitone), so up to all of it. */
+ * than 0), as it sounds: after TUNE and the glide. An amount is in hundredths of the knob's range, so up to all of it;
+ * but pitch: fifths of a semitone; DBL RATE: 1/20 of an octave, a ratio; the note to BR. LEV. or DBL RATE: hundredths of
+ * an octave per octave, 100 % following it fully. */
 #define WA_NMOD 6                              /* 1..4 the preset's, then ALL1 and ALL2 */
 extern const uint8_t WA_MOD_AT[WA_NMOD];       /* each slot's source; its destination and amount follow */
 int wa_mod_slot(int k);                        /* the slot a setting belongs to, -1 none */
+float wa_mod_full(int slot);                   /* what a slot adds with its input at full, in its destination's units (the note: 0) */
 enum { WA_MS_OFF, WA_MS_BITE, WA_MS_BREATH, WA_MS_NOTE, WA_MS_PEDAL, WA_MS_AUX1, WA_MS_AUX2, WA_MS_N };
 #define WA_NCTL 4                              /* bite, pedal, aux 1, aux 2: P_CBITE.. */
 enum { WA_MD_BRLEV, WA_MD_RES, WA_MD_SED, WA_MD_DRIVE, WA_MD_PITCH, WA_MD_VOL, WA_MD_DBLDEPTH, WA_MD_DBLRATE,
@@ -112,6 +115,7 @@ typedef struct {
     int port;                          /* the portamento button, as the voice has it */
     float mod[WA_MD_N];                /* each destination's value now, in its setting's units (pitch: semitones added) */
     float slot[WA_NMOD];               /* what each slot adds now, in its destination's units (pitch: semitones) */
+    float key;                         /* the note as a source: octaves from C4 */
     uint8_t ctl[WA_NCTL];              /* the controls as they came, 0..127 */
     uint32_t midi_seen;
     wc_mon_t mon;

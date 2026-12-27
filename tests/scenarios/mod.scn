@@ -50,6 +50,31 @@ midi B0 01 00
 wait 200
 expect cutoff >480
 expect cutoff <540
+# NOTE to BR. LEV., in hundredths of full tracking: A5 is 1.75 octaves up, so half of that; TUNE counts
+turn K2 1
+turn K2 1
+expect val2 NOTE
+spin K4 40
+expect val4 +50%
+wait 300
+expect cutoff >880
+expect cutoff <980
+expect stale 0
+shot mod-track.png
+tap ENV
+expect title Pitch
+turn K1 -12
+wait 300
+expect cutoff >620
+expect cutoff <700
+turn K1 12
+tap ENV
+tap ENV
+expect title Mod
+spin K4 -40
+turn K2 -1
+turn K2 -1
+expect val2 BITE
 # off again: the knob's own value
 midi B0 01 7F
 wait 100
@@ -96,7 +121,7 @@ turn K3 5
 expect val3 VOL.
 turn K3 -5
 spin K4 5
-expect val4 +0.5
+expect val4 +5%
 wait 200
 shot mod-note.png
 turn K2 -1

@@ -60,7 +60,7 @@ static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {EVI_CAL_KF, EVI_CAL_FMIN, EVI_CAL_FSVCA, EVI_CAL_VCALAW},
     {EVI_CAL_REST, EVI_CAL_LEVOCT, EVI_CAL_DRIVE, EVI_CAL_ASYM},
     {EVI_CAL_RESMAX, EVI_CAL_RESCOMP, EVI_CAL_RECT, EVI_CAL_TMPW},
-    {EVI_CAL_DBLWAVE, EVI_CAL_DBLRATE, EVI_CAL_DBLDEPTH, EVI_CAL_DBLTRACK},
+    {EVI_CAL_DBLWAVE, EVI_CAL_DBLRATE, EVI_CAL_DBLDEPTH, K_NONE},
     {EVI_CAL_BRSLEW, EVI_CAL_PORTMIN, EVI_CAL_PORTMAX, EVI_CAL_OUT},
     {EVI_CAL_TMHP, K_NONE, K_NONE, K_NONE},
     {P_BRZERO, P_BRSENS, EVI_CAL_BRCURVE, EVI_CAL_KNEE},
@@ -969,7 +969,7 @@ static uint32_t src_now(int s)         /* how far a source is out, 0..127 (the n
     if (s == WA_MS_BREATH)
         return (uint32_t)(fm_clampf(wa_state.breath, 0.0f, 1.0f) * 127.0f);
     if (s == WA_MS_NOTE && wa_state.top >= 0)
-        return (uint32_t)(fm_fabsf(wa_state.note - 60.0f) * (127.0f / 12.0f));
+        return (uint32_t)(fm_fabsf(wa_state.key) * 127.0f);
     return 0u;
 }
 
@@ -996,8 +996,7 @@ static void kmod_step(kmod_t *m, int k)
             continue;
         w[q[0]] += (uint32_t)(q[2] < 0 ? -q[2] : q[2]) * src_now(q[0]);
         m->pie[n].c = q[0] == WA_MS_NOTE ? RGB(168, 170, 176) : src_col(q[0]);     /* (not the pointer's white) */
-        x = q[0] == WA_MS_NOTE ? 0.0f               /* (it has no full) */
-                               : (float)q[2] * (m->d == WA_MD_PITCH ? WA_MOD_PITCH_ST * span : 0.01f);
+        x = wa_mod_full(i) * span;                  /* (the note has no full: 0) */
         if (x < 0.0f)
             m->pie[n].fa = fdown, m->pie[n].fb = fdown = fm_clampf(fdown + x, 0.0f, 1.0f);
         else
@@ -2179,7 +2178,7 @@ static void low_mod(void)
             continue;
         cv_text(101, y + 3, &FONT_XS, WA_MOD_DST[d], K_TEXT);
         cv_round(148, y + 8, 42, 3, 1, RGB(70, 71, 75));
-        full = fm_clampf(rest + (float)m[2] * (hi - lo) * (pitch ? 0.005f : 0.01f), lo, hi);
+        full = fm_clampf(rest + wa_mod_full(i), lo, hi);
         if (m[0] != WA_MS_NOTE) {                   /* (the note has no full) */
             a = full < rest ? full : rest, b = full < rest ? rest : full;
             cv_rect(148 + (int32_t)((a - lo) * k), y + 8, (int32_t)((b - a) * k + 0.5f), 3, mix565(K_BG, src_col(m[0]), 0.4f));

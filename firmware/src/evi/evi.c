@@ -35,9 +35,9 @@ static const evi_param_info_t INFO[EVI_NPARAMS] = {
     [EVI_CAL_RESMAX] = {"resmax", "resonance at RES. +", C, K, 0, 6, 4.3f, "", "INFERENCE", "Resonance with RES. fully to +. Above 4, the filter self-oscillates."},
     [EVI_CAL_RESCOMP]= {"rescomp", "resonance level make-up", C, K, 0, 1, 0, "", "UNKNOWN", "Makes up for the volume lost when RES. goes up. 0 is off."},
     [EVI_CAL_RECT]   = {"rectduty", "rectangle duty cycle", C, K, 0.05f, 0.5f, 0.25f, "", "UNKNOWN", "Duty cycle of the rectangular wave."},
-    [EVI_CAL_DBLRATE]= {"dblrate", "DBL PWM rate", C, K, 0.05f, 8, 0.7f, "Hz", "UNKNOWN", "Speed of the DBL LFO at middle C."},
+    [EVI_CAL_DBLRATE]= {"dblrate", "DBL PWM rate", C, K, 0.05f, 8, 0.7f, "Hz", "UNKNOWN", "Speed of the DBL LFO. To follow the note, use NOTE to DBL RATE on the Mod page."},
     [EVI_CAL_DBLDEPTH]={"dbldepth", "DBL PWM depth", C, K, 0, 1, 0.35f, "", "UNKNOWN", "How much the DBL LFO changes the duty cycle. Only for TRI."},
-    [EVI_CAL_DBLTRACK]={"dbltrack", "DBL rate follows pitch", C, K, 0, 1, 0, "", "UNKNOWN", "Makes the DBL LFO faster on higher notes. 100% is double every octave."},
+    [EVI_CAL_DBLTRACK]={"dbltrack", "(no longer used)", C, K, 0, 1, 0, "", "-", ""},   /* a mod slot does it: NOTE to DBL RATE */
     [EVI_CAL_TMPW]   = {"tmpw", "TM to duty cycle", C, K, 0, 0.45f, 0.3f, "", "UNKNOWN", "How much the TM pad changes the duty cycle, when the TM switch is up."},
     [EVI_CAL_TMRANGE]= {"tmrange", "TM pitch range", C, K, 0, 12, 2, "st", "UNKNOWN", "Range of the TM pad, in semitones."},
     [EVI_CAL_TMHP]   = {"tmhp", "TM return time (0: holds)", C, K, 0, 2, 0, "s", "MANUAL", "How long the pitch takes to go back, when RETURN is on."},
@@ -290,7 +290,7 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
         if (dt > 0.45f) dt = 0.45f;
 
         /* the rectangle's duty cycle: DBL's slow PWM, the TM pad when the TM switch is up */
-        v->lfo += p[EVI_CAL_DBLRATE] * ex2(p[EVI_CAL_DBLTRACK] * (ptot - 60.f) * (1.f / 12.f)) / v->sr;
+        v->lfo += p[EVI_CAL_DBLRATE] / v->sr;
         if (v->lfo >= 1.f) v->lfo -= 1.f;
         lfo_tri = v->lfo < 0.5f ? 4.f * v->lfo - 1.f : 3.f - 4.f * v->lfo;
         duty = dbl ? (lfosaw ? v->lfo : 0.5f + p[EVI_CAL_DBLDEPTH] * lfo_tri) : rect ? p[EVI_CAL_RECT] : 0.5f;

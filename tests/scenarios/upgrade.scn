@@ -90,3 +90,21 @@ playing 8 23
 reboot
 wait 200
 expect preset 1
+# 0.9.0's DBL TRK, saved in a preset and the project: a mod slot, NOTE to DBL RATE, and nothing edited
+turn PRESET 80
+expect preset 73
+wait 5000
+oldtrack 40 1000
+reboot
+wait 200
+expect preset 73
+expect par28 0
+expect par86 3
+expect par87 7
+expect par88 100
+expect edited 0
+turn PRESET -1
+turn PRESET 1
+expect preset 73
+expect par88 100
+expect edited 0

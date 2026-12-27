@@ -20,6 +20,21 @@ static void dbl_upgrade(int16_t *par)
     par[EVI_CAL_DBLWAVE] = 1;
 }
 
+/* 0.9.0's DBL TRK (the DBL rate following the note, 0..1000) as a mod slot, NOTE to DBL RATE: the first free one. (Only
+ * a sound from between the two can have none free: 0.9.0 had no slots.) */
+static void track_upgrade(int16_t *par)
+{
+    int i, v = (par[EVI_CAL_DBLTRACK] + 5) / 10;
+    par[EVI_CAL_DBLTRACK] = 0;
+    for (i = 0; i < WA_NMOD && v > 0; i++) {
+        int16_t *m = &par[WA_MOD_AT[i]];
+        if (wa_param_global(WA_MOD_AT[i]) || m[0])
+            continue;
+        m[0] = WA_MS_NOTE, m[1] = WA_MD_DBLRATE, m[2] = (int16_t)(v > 100 ? 100 : v);
+        return;
+    }
+}
+
 static uint16_t share_crc(const uint8_t *p, int n)
 {
     uint32_t c = 0xFFFFu;
@@ -37,6 +52,8 @@ static int share_bits(int k)
 {
     const wa_param_t *p = wa_param_info(k);
     int n = 0;
+    if (k == EVI_CAL_DBLTRACK)         /* (0 now; its bits kept: older codes hold it, and 0.9.0 reads an EVI2) */
+        return 10;
     if (wa_param_global(k) || !wa_param_name(k) || !wa_param_name(k)[0])
         return 0;
     if (share_mod(k) && k == WA_MOD_AT[wa_mod_slot(k)])    /* (room for more sources) */
@@ -127,6 +144,7 @@ static int share_read(const char *t, int16_t *par, uint8_t w[4])
                 par[WA_MOD_AT[i] + k] = wa_param_info(WA_MOD_AT[i] + k)->def;
     if (old)
         dbl_upgrade(par);
+    track_upgrade(par);
     return 0;
 }
 #endif

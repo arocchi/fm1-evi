@@ -31,7 +31,7 @@ static const fac_set_t F_TWO_OF_A_KIND[] = {{P_VOL, 56}, {P_BRLEV, 48}, {P_RES, 
 /* A fretless bass after Jaco Pastorius: DBL two octaves down, rolling slowly; PLAY for the slides; a plate. */
 static const fac_set_t F_PASTORIUS[] = {{P_VOL, 58}, {P_BRLEV, 34}, {P_RES, 22}, {P_SED, 40}, {P_SW_DBL, 1},
     {P_TUNE, -24}, {P_PORT, 46}, {P_RVTYPE, 2}, {P_RVMIX, 42}, {P_RVDECAY, 28}, {EVI_CAL_DBLRATE, 245},
-    {EVI_CAL_DBLTRACK, 1000}, END};
+    {P_M1SRC, WA_MS_NOTE}, {P_M1DST, WA_MD_DBLRATE}, {P_M1AMT, 100}, END};
 /* Growls low, and high up (A5, say) hard breath drops it to the octave below. */
 static const fac_set_t F_GROWLY_OLD_SAX[] = {{P_VOL, 43}, {P_BRLEV, 45}, {P_RES, 83}, {P_SED, 0}, {P_SW_RECT, 1},
     {P_SW_SAW, 1}, {P_RVTYPE, 2}, {P_RVMIX, 52}, {P_RVDECAY, 34}, {P_DLMIX, 52}, {P_DRIVE, 306}, {EVI_CAL_KF, 258},

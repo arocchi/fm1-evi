@@ -42,9 +42,9 @@ enum {
     EVI_CAL_RESMAX,                                   /* resonance feedback at RES. fully + */
     EVI_CAL_RESCOMP,                                  /* passband loss made up as RES. rises: 0 none */
     EVI_CAL_RECT,                                     /* the rectangle's duty cycle */
-    EVI_CAL_DBLRATE,                                  /* DBL's PWM, Hz at middle C */
+    EVI_CAL_DBLRATE,                                  /* DBL's PWM, Hz */
     EVI_CAL_DBLDEPTH,                                 /* ...its depth, duty cycle +- */
-    EVI_CAL_DBLTRACK,                                 /* ...its rate following the pitch, 0..1 */
+    EVI_CAL_DBLTRACK,                                 /* no longer used (0.9.0: its rate following the pitch, 0..1); keeps its place */
     EVI_CAL_TMPW,                                     /* TM switch up: duty cycle change at full TM */
     EVI_CAL_TMRANGE,                                  /* semitones at full TM and TM SENS fully + */
     EVI_CAL_TMHP,                                     /* TM change-sensitive (returns to centre): 0 off, else its time, s */

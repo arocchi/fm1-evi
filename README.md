@@ -30,7 +30,7 @@ I added a few things that the Crumar didn't have:
 
 - 35 factory presets and 32 user presets
 - Delay and reverb
-- Rate, depth, LFO waveform and pitch tracking for DBL
+- Rate, depth and LFO waveform for DBL. The mod matrix can make the rate follow the note
 - Presets can be shared as a QR code
 
 ![Six screens: Synth, Wave, DBL settings, FX, Save and Share](docs/img/screens.png)
@@ -99,6 +99,9 @@ The Mod page (press ENV three times) lets the bite sensor, a pedal, the breath o
 - **DEST**: BR. LEV., RES., S.E.D., DRIVE, pitch, VOL., DBL depth, DBL rate, delay mix, reverb mix or PORT.
 - **AMOUNT**: how far the setting moves at full bite or full breath. It can be negative. For NOTE, it is the change per octave,
   starting from C4.
+
+NOTE is the pitch you hear: OCTAVE, TUNE and portamento count, pitch bend doesn't. To BR. LEV., +100% is full key tracking: the
+filter goes up an octave when the note does. To DBL rate, +100% doubles the rate every octave, as in Pastorius.
 
 Each input has its own colour. On the other pages, a knob that inputs are moving shows a pie: one slice per input, dark for how
 far it can go and bright for where it is now. The number shows the current value. If several inputs move the same knob, the

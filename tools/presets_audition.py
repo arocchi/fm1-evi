@@ -24,7 +24,7 @@ WAVE = {"saw": {}, "square": {"P_SW_SAW": 1}, "rect": {"P_SW_SAW": 1, "P_SW_RECT
 HALL, PLATE, ROOM, CLOUD, SHIMMER = ({"P_RVTYPE": t} for t in (1, 2, 3, 0, 4))
 
 
-CAL = ("kf", "fmin", "fsvca", "vcalaw", "rest", "asym", "dblwave", "dblrate", "dbldepth", "dbltrack")   # the model's
+CAL = ("kf", "fmin", "fsvca", "vcalaw", "rest", "asym", "dblwave", "dblrate", "dbldepth")   # the model's
 
 
 def P(name, wave, about, **kw):
@@ -49,7 +49,7 @@ PRESETS = [        # similar sounds together, the most interesting first (ordere
     P("Two of a Kind", "dbl", "Easy Does It's steady response on DBL: the rolling pulse under the saw, a gentle chorus; a plate.",
       sed=35, brlev=48, res=24, rv=PLATE, rvmix=44, rvdecay=34),
     P("Pastorius", "dbl", "A fretless bass after Jaco Pastorius: DBL two octaves down, rolling slowly; PLAY for the slides; a plate.",
-      tune=-24, brlev=34, res=22, sed=40, dblrate=245, dbltrack=1000, port=46, rv=PLATE, rvmix=42, rvdecay=28),
+      tune=-24, brlev=34, res=22, sed=40, dblrate=245, m1src=3, m1dst=7, m1amt=100, port=46, rv=PLATE, rvmix=42, rvdecay=28),
     P("Growly Old Sax", "rect", "Growls low, and high up (A5, say) hard breath drops it to the octave below.",
       sed=0, brlev=45, res=83, drive=306, kf=258, fmin=273, fsvca=341, vcalaw=12, rest=53, asym=191,
       rv=PLATE, rvmix=52, rvdecay=34, dlmix=52, fixed_vol=43),

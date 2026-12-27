@@ -78,7 +78,7 @@ PRESETS = [        # similar sounds together, the most interesting first (ordere
     P("Growler", "rect", "A growl: DRIVE and RES. high, so the filter answers every second period; low notes, from soft breath.",
       sed=0, brlev=45, res=84, drive=305, fixed_vol=46),
     P("Soft Flute", "square", "A square with the filter nearly closed at rest: breathy, flute-soft, lots of hall.",
-      sed=100, brlev=12, res=5, tmsens=40, rvmix=60, rvdecay=50, m1src=3, m1dst=0, m1amt=30, fixed_vol=65),
+      sed=100, brlev=12, res=5, tmsens=40, rvmix=60, rvdecay=50, fixed_vol=65),
     P("Nasal Reed", "rect", "The narrow rectangle, filtered and resonant: oboe and double reed.",
       sed=85, brlev=40, res=45, rv=PLATE, rvmix=50, rvdecay=36),
     P("Tuba", "saw", "An octave down, the filter side, dark at rest: a soft, blown low brass.",

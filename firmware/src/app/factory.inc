@@ -72,10 +72,9 @@ static const fac_set_t F_PUSH_TO_GROWL[] = {{P_VOL, 65}, {P_BRLEV, 15}, {P_RES, 
 /* A growl: DRIVE and RES. high, so the filter answers every second period; low notes, from soft breath. */
 static const fac_set_t F_GROWLER[] = {{P_VOL, 46}, {P_BRLEV, 45}, {P_RES, 84}, {P_SED, 0}, {P_SW_RECT, 1},
     {P_SW_SAW, 1}, {P_DRIVE, 305}, END};
-/* A square with the filter nearly closed at rest: breathy, flute-soft, lots of hall. It opens a little with the
- * note, so soft high notes sound. */
+/* A square with the filter nearly closed at rest: breathy, flute-soft, lots of hall. */
 static const fac_set_t F_SOFT_FLUTE[] = {{P_VOL, 65}, {P_BRLEV, 12}, {P_RES, 5}, {P_SED, 100}, {P_SW_SAW, 1},
-    {P_TMSENS, 40}, {P_RVMIX, 60}, {P_RVDECAY, 50}, {P_M1SRC, WA_MS_NOTE}, {P_M1DST, WA_MD_BRLEV}, {P_M1AMT, 30}, END};
+    {P_TMSENS, 40}, {P_RVMIX, 60}, {P_RVDECAY, 50}, END};
 /* The narrow rectangle, filtered and resonant: oboe and double reed. */
 static const fac_set_t F_NASAL_REED[] = {{P_VOL, 32}, {P_BRLEV, 40}, {P_RES, 45}, {P_SED, 85}, {P_SW_RECT, 1},
     {P_SW_SAW, 1}, {P_RVTYPE, 2}, {P_RVMIX, 50}, {P_RVDECAY, 36}, END};

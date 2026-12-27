@@ -33,8 +33,9 @@ expect saveslot 66
 tap SAVE
 wait 100
 expect preset 66
-# GLO three times: Share
+# GLO four times: Share
 wait 1500
+tap GLO
 tap GLO
 tap GLO
 tap GLO

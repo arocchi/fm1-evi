@@ -42,9 +42,9 @@ enum {
     EVI_CAL_RESMAX,                                   /* resonance feedback at RES. fully + */
     EVI_CAL_RESCOMP,                                  /* passband loss made up as RES. rises: 0 none */
     EVI_CAL_RECT,                                     /* the rectangle's duty cycle */
-    EVI_CAL_DBLRATE,                                  /* DBL's PWM, Hz at middle C */
+    EVI_CAL_DBLRATE,                                  /* DBL's PWM, Hz */
     EVI_CAL_DBLDEPTH,                                 /* ...its depth, duty cycle +- */
-    EVI_CAL_DBLTRACK,                                 /* ...its rate following the pitch, 0..1 */
+    EVI_CAL_DBLTRACK,                                 /* no longer used (0.9.0: its rate following the pitch, 0..1); keeps its place */
     EVI_CAL_TMPW,                                     /* TM switch up: duty cycle change at full TM */
     EVI_CAL_TMRANGE,                                  /* semitones at full TM and TM SENS fully + */
     EVI_CAL_TMHP,                                     /* TM change-sensitive (returns to centre): 0 off, else its time, s */
@@ -73,6 +73,8 @@ typedef struct {
 const evi_param_info_t *evi_param_info(int id);
 int evi_param_find(const char *id);     /* -1: none */
 
+enum { EVI_R_LEV, EVI_R_RES, EVI_R_SED, EVI_R_DRIVE, EVI_R_VOL, EVI_R_TUNE, EVI_R_DEPTH, EVI_R_RATE, EVI_NRAMP };
+
 typedef struct {                        /* what the voice is doing (for screens and tests) */
     float pitch;                        /* semitones, after portamento, TM, tune and scale */
     float hz;                           /* the oscillator */
@@ -96,6 +98,10 @@ typedef struct {
     float pitch, b, tm_lp, phase, lfo, s[4], dc_x, dc_y;
     float hb[EVI_HB * 2];
     uint32_t hb_i;
+    /* what the mod matrix may move, as the last block left it: each block goes on from there in a straight line, but
+     * jumps with a note that jumps */
+    float at[EVI_NRAMP];
+    int jump;
     /* coefficients, from the parameters */
     float port_step, k_slew, k_tmhp, k_dc;
     evi_state_t st;
@@ -105,6 +111,7 @@ void evi_init(evi_voice_t *v, float sample_rate);        /* every parameter at i
 void evi_reset(evi_voice_t *v);                          /* silent, nothing held (parameters kept) */
 void evi_set(evi_voice_t *v, int id, float value);       /* clamped to its range */
 float evi_get(const evi_voice_t *v, int id);
+float evi_ahead(const evi_voice_t *v, uint32_t n);        /* the note with its glide and the TM pad's bend, n samples on */
 
 void evi_note(evi_voice_t *v, float note, int gate);     /* the note to play, and whether one is held */
 void evi_breath(evi_voice_t *v, float breath);           /* 0..1 (breath CC / 127) */

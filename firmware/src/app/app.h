@@ -13,7 +13,7 @@
 /* The format counts the settings a project holds: a newer version reads an older project's values and
  * gives the settings it lacks their defaults (its spare bytes, zeros, are never taken for settings).
  * Add a setting at the end of P_*, bump the format, and add its count here. */
-#define PROJ_FORMAT 9u                   /* 1: the first (its rig settings moved when the voice grew: not read);
+#define PROJ_FORMAT 12u                  /* 1: the first (its rig settings moved when the voice grew: not read);
                                           * 2: the rig's settings at fixed slots from P_RIG0 (71 values);
                                           * 3: the effects after them (85 values);
                                           * 4: the reverb by breath;
@@ -21,8 +21,10 @@
                                           * 6: the same values; the player's presets apart from the factory's;
                                           * 7: BR SLEW 5 ms where it was 4;
                                           * 8: DBL LFO, and DBL DPTH up to 100 % (was 48);
-                                          * 9: the factory presets in another order */
-#define PROJ_NPAR_OF(f) ((f) >= 4u ? P_NPARAMS : (f) == 3u ? 85 : (f) == 2u ? 71 : 45)
+                                          * 9: the factory presets in another order;
+                                          * 10: the mod matrix after the reverb by breath (98 values);
+                                          * 11: the controls' CCs. 12: two more mod slots */
+#define PROJ_NPAR_OF(f) ((f) >= 12u ? P_NPARAMS : (f) == 11u ? 102 : (f) == 10u ? 98 : (f) >= 4u ? 86 : (f) == 3u ? 85 : (f) == 2u ? 71 : 45)
 
 typedef struct {
     uint32_t magic, format;
@@ -55,7 +57,7 @@ int preset_edited(void);                 /* 1: the sound differs from its preset
 void preset_peek(void);                  /* the project's preset as stored, for preset_edited (project_load) */
 const char *preset_title(int slot);      /* its name, 0: empty (the player's: until the next call) */
 int preset_words(int slot, uint8_t w[4]);            /* the words of it, 0: it has none */
-void project_share(char *t);             /* the sound being played as a preset code (77 bytes) */
+void project_share(char *t);             /* the sound being played as a preset code (89 bytes) */
 
 void ui_init(void);
 void ui_splash(void);                   /* start-up: the first screen, before anything is loaded */

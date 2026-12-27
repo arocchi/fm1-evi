@@ -3,6 +3,19 @@
 A release is a push to `main` whose `VERSION` has no tag yet. The workflow then builds it, tags it and publishes the
 GitHub Release with that version's section below. `0.0.x` never releases.
 
+## 0.10.0
+
+- Test versions of EVI as a VST3 plugin and an app for Windows, and as an Android app
+- Mod matrix: the bite sensor, a pedal, two other controls, breath or the note can change 11 settings. Four slots per
+  preset, and two for every preset. Press ENV three times
+- Knobs moved by the mod matrix show it: a pie with a slice for each input in its colour, and the current value
+- Controls page (press GLO three times): which CC the bite, the pedal and the other two controls use
+- Glide strips on CC5 turn portamento on and set its time
+- NOTE to BR. LEV. is key tracking for the filter, from -100% to +100%
+- DBL TRK is gone: the mod matrix does the same with NOTE to DBL RATE. Presets, projects and codes from 0.9.0 are
+  converted, and sound the same
+- Preset codes of sounds that use the mod matrix start with EVI3 and need this version. The others are still EVI2
+
 ## 0.9.0
 
 First public release.

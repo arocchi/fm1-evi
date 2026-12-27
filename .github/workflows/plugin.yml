@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# EVI as a VST3 and app for Windows, and as an Android app: built, tested, and kept with the run. release.yml calls it
+# for a release, and attaches what it built.
+name: Plugin and Android app
+
+on:
+  pull_request:
+  workflow_call:
+    secrets:                          # the key every release of the app is signed with (plugin/README.md)
+      ANDROID_KEYSTORE:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JUCE_COMMIT: be29c81492b6151c8ea8d14c840e1311963b3a83   # 9.0.3
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet Pillow
+      - name: Configure
+        run: cmake -S plugin -B build/plugin -G "Visual Studio 17 2022" -A x64 -T ClangCL
+      - name: Build
+        run: cmake --build build/plugin --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build/plugin -C Release --output-on-failure
+      - uses: actions/upload-artifact@v7
+        with:
+          name: EVI-windows
+          path: |
+            build/plugin/EVI_artefacts/Release/VST3
+            build/plugin/EVI_artefacts/Release/Standalone/EVI.exe
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: JUCE, and what its build helper needs on this machine
+        run: |
+          git init -q "$RUNNER_TEMP/JUCE"
+          git -C "$RUNNER_TEMP/JUCE" fetch -q --depth 1 https://github.com/juce-framework/JUCE "$JUCE_COMMIT"
+          git -C "$RUNNER_TEMP/JUCE" checkout -q FETCH_HEAD
+          echo "EVI_JUCE=$RUNNER_TEMP/JUCE" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build python3-pil libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev
+      - name: SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.1.13356709" "cmake;3.31.0" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Build
+        working-directory: plugin/android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          EVI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/evi.keystore"
+            export EVI_KEYSTORE="$RUNNER_TEMP/evi.keystore"
+          fi
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p ../../dist && cp app/build/outputs/apk/release/app-release.apk ../../dist/EVI-android.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: EVI-android
+          path: dist/EVI-android.apk
+          if-no-files-found: error

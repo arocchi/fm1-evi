@@ -35,9 +35,9 @@ static const evi_param_info_t INFO[EVI_NPARAMS] = {
     [EVI_CAL_RESMAX] = {"resmax", "resonance at RES. +", C, K, 0, 6, 4.3f, "", "INFERENCE", "Resonance with RES. fully to +. Above 4, the filter self-oscillates."},
     [EVI_CAL_RESCOMP]= {"rescomp", "resonance level make-up", C, K, 0, 1, 0, "", "UNKNOWN", "Makes up for the volume lost when RES. goes up. 0 is off."},
     [EVI_CAL_RECT]   = {"rectduty", "rectangle duty cycle", C, K, 0.05f, 0.5f, 0.25f, "", "UNKNOWN", "Duty cycle of the rectangular wave."},
-    [EVI_CAL_DBLRATE]= {"dblrate", "DBL PWM rate", C, K, 0.05f, 8, 0.7f, "Hz", "UNKNOWN", "Speed of the DBL LFO at middle C."},
+    [EVI_CAL_DBLRATE]= {"dblrate", "DBL PWM rate", C, K, 0.05f, 8, 0.7f, "Hz", "UNKNOWN", "Speed of the DBL LFO. To follow the note, use NOTE to DBL RATE on the Mod page."},
     [EVI_CAL_DBLDEPTH]={"dbldepth", "DBL PWM depth", C, K, 0, 1, 0.35f, "", "UNKNOWN", "How much the DBL LFO changes the duty cycle. Only for TRI."},
-    [EVI_CAL_DBLTRACK]={"dbltrack", "DBL rate follows pitch", C, K, 0, 1, 0, "", "UNKNOWN", "Makes the DBL LFO faster on higher notes. 100% is double every octave."},
+    [EVI_CAL_DBLTRACK]={"dbltrack", "(no longer used)", C, K, 0, 1, 0, "", "-", ""},   /* a mod slot does it: NOTE to DBL RATE */
     [EVI_CAL_TMPW]   = {"tmpw", "TM to duty cycle", C, K, 0, 0.45f, 0.3f, "", "UNKNOWN", "How much the TM pad changes the duty cycle, when the TM switch is up."},
     [EVI_CAL_TMRANGE]= {"tmrange", "TM pitch range", C, K, 0, 12, 2, "st", "UNKNOWN", "Range of the TM pad, in semitones."},
     [EVI_CAL_TMHP]   = {"tmhp", "TM return time (0: holds)", C, K, 0, 2, 0, "s", "MANUAL", "How long the pitch takes to go back, when RETURN is on."},
@@ -181,6 +181,7 @@ void evi_reset(evi_voice_t *v)
     for (i = 0; i < EVI_HB * 2; i++)
         v->hb[i] = 0.f;
     v->hb_i = 0;
+    v->jump = 1;
 }
 
 void evi_init(evi_voice_t *v, float sample_rate)
@@ -212,7 +213,7 @@ float evi_get(const evi_voice_t *v, int id) { return id >= 0 && id < EVI_NPARAMS
 void evi_note(evi_voice_t *v, float note, int gate)
 {
     if (gate && !v->gate && v->b < 1e-4f)
-        v->pitch = note;                 /* from silence: no glide in from the last phrase */
+        v->pitch = note, v->jump = 1;    /* from silence: no glide in from the last phrase */
     v->note = note;
     v->gate = gate != 0;
 }
@@ -220,6 +221,14 @@ void evi_note(evi_voice_t *v, float note, int gate)
 void evi_breath(evi_voice_t *v, float breath) { v->breath_in = clampf(breath, 0.f, 1.f); }
 void evi_tm(evi_voice_t *v, float tm) { v->tm_in = clampf(tm, -1.f, 1.f); }
 void evi_port(evi_voice_t *v, int on) { v->port = on != 0; }
+float evi_ahead(const evi_voice_t *v, uint32_t n)
+{
+    float d = v->note - v->pitch, most = v->port ? v->port_step * (float)n : 0.f;
+    float tm = v->k_tmhp > 0.f ? v->tm_in - v->tm_lp : v->tm_in;
+    if (most > 0.f && (d > most || d < -most))
+        d = d > 0.f ? most : -most;
+    return v->pitch + d + tm * v->p[EVI_TM_SENS] * v->p[EVI_CAL_TMRANGE];
+}
 const evi_state_t *evi_state(const evi_voice_t *v) { return &v->st; }
 
 float evi_breath_map(const evi_voice_t *v, float in)
@@ -248,7 +257,6 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
     /* the panel, read once a block */
     const float sed = p[EVI_SED], fmin = p[EVI_CAL_FMIN], law = p[EVI_CAL_VCALAW];
     const float lev_oct = p[EVI_BRLEV] * p[EVI_CAL_LEVOCT];
-    const float sweep = p[EVI_CAL_KF] * (fmin + (1.f - fmin) * sed);
     const float k = p[EVI_RES] * p[EVI_CAL_RESMAX];
     const float drive = p[EVI_CAL_DRIVE];
     const float comp = 1.f + p[EVI_CAL_RESCOMP] * k;
@@ -258,6 +266,9 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
     const int lfosaw = p[EVI_CAL_DBLWAVE] > 1.5f, tmsw = p[EVI_SW_TM] > 0.5f;
     const float tune = p[EVI_TUNE] + p[EVI_FINE] * 0.01f, stretch = 1.f + p[EVI_SCALE] * (1.f / 1200.f);
     const float fc_max = osr * 0.23f < 20000.f ? osr * 0.23f : 20000.f;
+    const float to[EVI_NRAMP] = {lev_oct, k, sed, drive, vol, tune, p[EVI_CAL_DBLDEPTH], p[EVI_CAL_DBLRATE]};
+    const float per = 1.f / (float)n;
+    float *at = v->at, step[EVI_NRAMP];
     float peak = 0.f, x, target, tm, ptot = 60.f, hz = 0.f, fc = 0.f, vca = 0.f, duty = 0.5f;
     uint32_t i;
     int j, q;
@@ -265,10 +276,20 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
     /* breath, conditioned (BREATH ZERO an offset, BREATH SENS a gain, then the curve) */
     target = v->gate ? evi_breath_map(v, v->breath_in) : 0.f;
 
+    if (v->jump || (!v->port && v->pitch != v->note)) {
+        for (j = 0; j < EVI_NRAMP; j++)
+            at[j] = to[j];
+        v->jump = 0;
+    }
+    for (j = 0; j < EVI_NRAMP; j++)
+        step[j] = (to[j] - at[j]) * per;
+
     for (i = 0; i < n; i++) {
         float b, dt, g, G, beta, G4, S, y4, xin, lfo_tri, o, sum = 0.f;
 
         /* control, at the sample rate */
+        for (j = 0; j < EVI_NRAMP; j++)
+            at[j] += step[j];
         v->b += (target - v->b) * v->k_slew;
         b = v->b;
         if (v->port && v->note - v->pitch > v->port_step)
@@ -283,17 +304,17 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
             tm -= v->tm_lp;
         }
         tm *= p[EVI_TM_SENS];
-        ptot = v->pitch + tune + tm * p[EVI_CAL_TMRANGE];
+        ptot = v->pitch + at[EVI_R_TUNE] + tm * p[EVI_CAL_TMRANGE];
         ptot = 60.f + (ptot - 60.f) * stretch;
         hz = 440.f * ex2((ptot - 69.f) * (1.f / 12.f));
         dt = hz / osr;
         if (dt > 0.45f) dt = 0.45f;
 
         /* the rectangle's duty cycle: DBL's slow PWM, the TM pad when the TM switch is up */
-        v->lfo += p[EVI_CAL_DBLRATE] * ex2(p[EVI_CAL_DBLTRACK] * (ptot - 60.f) * (1.f / 12.f)) / v->sr;
+        v->lfo += at[EVI_R_RATE] / v->sr;
         if (v->lfo >= 1.f) v->lfo -= 1.f;
         lfo_tri = v->lfo < 0.5f ? 4.f * v->lfo - 1.f : 3.f - 4.f * v->lfo;
-        duty = dbl ? (lfosaw ? v->lfo : 0.5f + p[EVI_CAL_DBLDEPTH] * lfo_tri) : rect ? p[EVI_CAL_RECT] : 0.5f;
+        duty = dbl ? (lfosaw ? v->lfo : 0.5f + at[EVI_R_DEPTH] * lfo_tri) : rect ? p[EVI_CAL_RECT] : 0.5f;
         if (tmsw)
             duty += tm * p[EVI_CAL_TMPW];
         if (dbl) {                       /* the width goes round: at 0 or 1 the pulse is gone, and comes back */
@@ -303,7 +324,7 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
             duty = clampf(duty, 0.02f, 0.98f);
 
         /* the cutoff: exponential in its CV (SSM2040); BR. LEV. the resting point, breath the sweep */
-        fc = p[EVI_CAL_REST] * ex2(lev_oct + sweep * b);
+        fc = p[EVI_CAL_REST] * ex2(at[EVI_R_LEV] + p[EVI_CAL_KF] * (fmin + (1.f - fmin) * at[EVI_R_SED]) * b);
         if (fc > fc_max) fc = fc_max;
         x = 3.14159265f * fc / osr;      /* tan, Pade (x < 0.73 here) */
         g = x * (15.f - x * x) / (15.f - 6.f * x * x);
@@ -315,7 +336,7 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
         {
             float fs = b * p[EVI_CAL_FSVCA];
             if (fs > 1.f) fs = 1.f;
-            vca = (1.f - sed) * vca_law(b, law) + sed * vca_law(fs, law);
+            vca = (1.f - at[EVI_R_SED]) * vca_law(b, law) + at[EVI_R_SED] * vca_law(fs, law);
         }
 
         for (q = 0; q < EVI_OS; q++) {
@@ -341,17 +362,17 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
 #endif
 
             /* four OTA one-poles, zero-delay feedback (linear prediction), tanh per stage */
-            xin = osc * drive * comp;
+            xin = osc * at[EVI_R_DRIVE] * comp;
             S = G * G * G * beta * v->s[0] + G * G * beta * v->s[1] + G * beta * v->s[2] + beta * v->s[3];
-            y4 = (G4 * xin + S) / (1.f + k * G4);
-            o = xin - k * y4;
+            y4 = (G4 * xin + S) / (1.f + at[EVI_R_RES] * G4);
+            o = xin - at[EVI_R_RES] * y4;
             for (j = 0; j < 4; j++) {
                 float u = th(o - v->s[j] + asym) - tha, w = G * u, y = w + v->s[j];
                 v->s[j] = y + w;
                 o = y;
             }
             /* into the decimator's history (kept twice over, so the taps read without wrapping) */
-            v->hb[v->hb_i] = v->hb[v->hb_i + EVI_HB] = o / drive;
+            v->hb[v->hb_i] = v->hb[v->hb_i + EVI_HB] = o / at[EVI_R_DRIVE];
             v->hb_i = (v->hb_i + 1) & (EVI_HB - 1);
         }
 #if EVI_OS == 2
@@ -368,13 +389,15 @@ void evi_render(evi_voice_t *v, float *out, uint32_t n)
         x = sum - v->dc_x + v->k_dc * v->dc_y;
         v->dc_x = sum;
         v->dc_y = x;
-        x *= vca * vol;
+        x *= vca * at[EVI_R_VOL];
         if (x > EVI_ROUND) x = EVI_ROUND + (1.f - EVI_ROUND) * th((x - EVI_ROUND) * (1.f / (1.f - EVI_ROUND)));
         else if (x < -EVI_ROUND) x = -EVI_ROUND + (1.f - EVI_ROUND) * th((x + EVI_ROUND) * (1.f / (1.f - EVI_ROUND)));
         out[i] = x;
         if (x < 0.f) x = -x;
         if (x > peak) peak = x;
     }
+    for (j = 0; j < EVI_NRAMP; j++)      /* (not the sums) */
+        at[j] = to[j];
     v->st.pitch = ptot;
     v->st.hz = hz;
     v->st.breath = v->b;

@@ -1,0 +1,78 @@
+// From Virtual FM-1 by Jacob Schooley (GPL-3.0-or-later), changed for EVI
+// The Android app: the plugin's standalone, built by plugin/CMakeLists.txt as libjuce_jni.so, with JUCE's Java side.
+// EVI_JUCE: where JUCE 9.0.3 is checked out.
+plugins {
+    id 'com.android.application'
+}
+
+def juceDir = System.getenv('EVI_JUCE')
+if (!juceDir) throw new GradleException('set EVI_JUCE to a JUCE checkout (see plugin/README.md)')
+def juce = "$juceDir/modules"
+def eviVersion = file('../../../VERSION').text.trim()
+
+android {
+    namespace = 'io.github.arocchi.evi'
+    compileSdk = 35
+    ndkVersion = '28.1.13356709'
+
+    defaultConfig {
+        applicationId = 'io.github.arocchi.evi'
+        minSdk = 24
+        targetSdk = 35
+        versionName = eviVersion
+        // 0.9.1 -> 901
+        versionCode = Math.max(1, eviVersion.tokenize('.').inject(0) { a, b -> a * 100 + b.toInteger() } as int)
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake {
+                targets 'EVI_Standalone'
+                arguments '-DANDROID_STL=c++_static',
+                          '-DANDROID_CPP_FEATURES=exceptions rtti',
+                          '-DANDROID_WEAK_API_DEFS=ON',
+                          "-DEVI_JUCE=$juceDir"
+                cFlags '-fsigned-char'
+                cppFlags '-fsigned-char'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('../../CMakeLists.txt')
+            version = '3.31.0'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+
+    sourceSets {
+        main.java.srcDirs += [
+            "$juce/juce_core/native/javacore/init",
+            "$juce/juce_core/native/javacore/app",
+            "$juce/juce_gui_basics/native/javaopt/app",
+        ]
+    }
+
+    // signed with the key in EVI_KEYSTORE (alias evi), so that a new version installs over the old one; without it, with
+    // this machine's debug key: for trying it
+    def keystore = System.getenv('EVI_KEYSTORE')
+    if (keystore) {
+        signingConfigs {
+            evi {
+                storeFile = file(keystore)
+                storePassword = System.getenv('EVI_KEYSTORE_PASSWORD')
+                keyAlias = 'evi'
+                keyPassword = System.getenv('EVI_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = false
+            signingConfig = keystore ? signingConfigs.evi : signingConfigs.debug
+        }
+    }
+}

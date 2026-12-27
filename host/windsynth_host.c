@@ -61,6 +61,7 @@
  *   oldpreset SLOT FORMAT K V    a preset saved over a factory slot by an older version, setting K at V
  *   olddbl SLOT ON                DBL up or down as saved before DBL LFO, with DBL DPTH 0.35 on its old scale (the project too)
  *   zerolfo SLOT                  DBL LFO 0, a value since dropped, in a preset and the project
+ *   oldtrack SLOT V               DBL TRK at V, as 0.9.0 saved it, in a preset and the project
  *   oldslew SLOT V                BR SLEW as saved by BANK_FORMAT 5 (the project: 71)
  *   playing SLOT                  the preset the saved project names
  *   words W1 W2 W3 W4             the Save page's words, by number
@@ -191,6 +192,7 @@ int plat_usb_recording(void) { return usb_rec; }
 #include "../firmware/src/app/ui.c"
 
 
+#ifndef OM_PLUGIN                        /* (plugin/core/evi_core.c has its own clock and output) */
 /* ---------------------------------------------------------- outputs --- */
 static void png_write(const char *path)
 {
@@ -321,6 +323,7 @@ static double now_ns(void)
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (double)t.tv_sec * 1e9 + (double)t.tv_nsec;
 }
+#endif /* OM_PLUGIN */
 
 static void boot(void)
 {
@@ -331,6 +334,7 @@ static void boot(void)
     ui_init();
 }
 
+#ifndef OM_PLUGIN
 static void run_ms(uint32_t ms)
 {
     static int32_t blk[512];
@@ -433,12 +437,14 @@ static int expect(const char *what, const char *val)
             txt[0] = 0;
             if (k == K_WAVE)
                 s_cpy(txt, WAVE_SHORT[wave_now()]);
+            else if (k == K_SLOT)
+                s_cpy(txt, SLOT_NAME[ui.slot]);
             else if (k != K_NONE)
                 wa_param_text(k, proj.par[k], txt);
             s = k == K_NONE ? "-" : txt;
         } else {
             k = knob_of((atoi(what + 4) - 1) & 3);
-            s = k == K_NONE ? "-" : k == K_WAVE ? "WAVE" : wa_param_name(k);
+            s = k == K_NONE ? "-" : k == K_WAVE ? "WAVE" : k == K_SLOT ? "SLOT" : wa_param_name(k);
         }
         if (strcmp(s, want)) {
             printf("FAIL expect %s \"%s\", got \"%s\"\n", what, want, s);
@@ -479,6 +485,8 @@ static int expect(const char *what, const char *val)
         got = (int)(wa_state.cutoff + 0.5f);
     else if (!strcmp(what, "port"))               /* the portamento button as the voice has it */
         got = wa_state.port;
+    else if (!strcmp(what, "dblrate"))            /* mHz, as the slots have it */
+        got = (int)(50.0f + 7.95f * wa_state.mod[WA_MD_DBLRATE] + 0.5f);
     else if (!strcmp(what, "pitch"))              /* x 100: as the oscillator plays it (TM, tune, portamento) */
         got = (int)(wa_state.pitch * 100.0f + (wa_state.pitch < 0.0f ? -0.5f : 0.5f));
     else if (!strcmp(what, "level"))
@@ -792,11 +800,24 @@ int main(int argc, char **argv)
             bank_t *o = (bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(atoi(a) / BANK_N)];
             project_t *q = (project_t *)(void *)store[OBJ_PROJ];
             int16_t *par = o->p[atoi(a) % BANK_N].par;
+            int i;
             o->format = 6;
+            i = q->preset;                         /* (after that format's fewer values) */
             q->format = 7;
+            store[OBJ_PROJ][8 + 2 * PROJ_NPAR_OF(7u)] = (uint8_t)i;
             par[P_SW_DBL] = q->par[P_SW_DBL] = (int16_t)atoi(b);
             par[EVI_CAL_DBLDEPTH] = q->par[EVI_CAL_DBLDEPTH] = 729;
             par[EVI_CAL_DBLWAVE] = q->par[EVI_CAL_DBLWAVE] = 0;
+        } else if (!strcmp(cmd, "oldtrack")) {     /* SLOT V: 0.9.0's DBL TRK in a preset of the player's and in the project, no slots */
+            int16_t *par[2];
+            int i, j;
+            par[0] = ((bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(atoi(a) / BANK_N)])->p[atoi(a) % BANK_N].par;
+            par[1] = ((project_t *)(void *)store[OBJ_PROJ])->par;
+            for (i = 0; i < 2; i++) {
+                for (j = 0; j < 4; j++)
+                    par[i][WA_MOD_AT[j]] = 0;
+                par[i][EVI_CAL_DBLTRACK] = (int16_t)atoi(b);
+            }
         } else if (!strcmp(cmd, "zerolfo")) {      /* SLOT: DBL LFO 0 in it and in the project, their formats left */
             ((bank_t *)(void *)store[OBJ_BANK0 + (uint32_t)(atoi(a) / BANK_N)])->p[atoi(a) % BANK_N].par[EVI_CAL_DBLWAVE] = 0;
             ((project_t *)(void *)store[OBJ_PROJ])->par[EVI_CAL_DBLWAVE] = 0;
@@ -825,3 +846,4 @@ int main(int argc, char **argv)
     return fails ? 1 : 0;
 }
 #endif /* OM_WEB */
+#endif /* OM_PLUGIN */

@@ -115,6 +115,44 @@ jobs:
           gh release create "v$VER" --target "$GITHUB_SHA" --title "EVI for FM-1 $VER (beta)" --notes-file notes.md \
             "files/evi-fm1-$VER.fwsc" files/emu/EVI.html
 
+  # the VST3 and the apps come after the release and are added to it: a failure here leaves the firmware released
+  plugin:
+    name: Plugin and Android app
+    if: needs.build.outputs.release != ''
+    needs: [build, release]
+    uses: ./.github/workflows/plugin.yml
+    secrets:
+      ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+
+  attach:
+    name: Plugin and app into the release
+    if: always() && needs.release.result == 'success' && needs.plugin.result != 'cancelled'
+    needs: [build, release, plugin]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: EVI-*
+          path: files
+      - name: Attach what was built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ needs.build.outputs.release }}
+          SIGNED: ${{ secrets.ANDROID_KEYSTORE != '' }}
+        run: |
+          if [ -d files/EVI-windows ]; then
+            (cd files/EVI-windows && zip -qr "../../EVI-windows-$VER-test.zip" .)
+            gh release upload "v$VER" "EVI-windows-$VER-test.zip" --repo "$GITHUB_REPOSITORY"
+          fi
+          # (an app signed with a throwaway key could not be updated: only with ours)
+          if [ "$SIGNED" = true ] && [ -f files/EVI-android/EVI-android.apk ]; then
+            cp files/EVI-android/EVI-android.apk "EVI-android-$VER-test.apk"
+            gh release upload "v$VER" "EVI-android-$VER-test.apk" --repo "$GITHUB_REPOSITORY"
+          fi
+
   pages:
     name: Web page
     if: >-

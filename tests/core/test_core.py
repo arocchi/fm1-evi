@@ -168,12 +168,6 @@ check("DBL TRI: the width goes back and forth", 0.35 < up(d_tri) < 0.65, "rising
 check("DBL SAW: the width goes one way", up(d_saw) > 0.98, "rising %.0f %% of the time" % (100 * up(d_saw)))
 _, d_w = swing("dblwave=1", "dbldepth=1")
 check("DBL DPTH 100 %: the width goes right round", d_w.min() < 0.03 and d_w.max() > 0.97, "%.2f..%.2f" % (d_w.min(), d_w.max()))
-def turns(note, trk):
-    _, st = render("trk%d%s" % (note, trk), held(note, 127, 6.0), *OPEN, "dbl=1", "dblrate=1", "dblwave=2", "dbltrack=%s" % trk)
-    d = st["duty"]; d = d[int(len(d) * 1 / 6.5):int(len(d) * 5 / 6.5)]
-    return int((np.diff(d) < -0.5).sum())
-n0, n1, f1 = turns(60, 1), turns(72, 1), turns(72, 0)
-check("DBL TRK 100 %: twice the rate an octave up; at 0 the same", abs(n1 - 2 * n0) <= 1 and abs(f1 - n0) <= 1, "%d, %d; %d" % (n0, n1, f1))
 
 # 7. TM: bend moves the pitch by TM SENS x range; with the TM switch up it also moves the duty cycle
 ev = held(57, 127, 1.0, [midi.bend(0.2, 1.0)])

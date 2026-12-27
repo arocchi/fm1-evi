@@ -1,0 +1,301 @@
+# The mod matrix (ENV, third page): the slots, what they do to the sound, and where they are kept
+# par86-88: slot 1's source, destination, amount; 89-94: slots 2 and 3; 95-97: ALL's
+wait 200
+turn PRESET 5
+expect name Growly_Old_Sax
+tap ENV
+tap ENV
+tap ENV
+expect title Mod
+expect knob1 SLOT
+expect knob2 SOURCE
+expect knob3 DEST
+expect knob4 AMOUNT
+expect val1 1
+expect val2 OFF
+expect val4 0
+expect edited 0
+expect stale 0
+shot mod-off.png
+# BITE (CC1) to BR. LEV., +1.0 at full: an octave up (LEV RNG 10 octaves), nothing with no bite
+midi B0 02 64
+midi 90 51 64
+wait 200
+turn K2 2
+expect val2 BITE
+expect val3 BR._LEV.
+spin K4 10
+expect val4 +1.0
+expect edited 1
+wait 1500
+expect cutoff >480
+expect cutoff <540
+midi B0 01 7F
+wait 200
+expect cutoff >960
+expect cutoff <1070
+expect stale 0
+shot mod-bite.png
+midi B0 01 40
+wait 200
+expect cutoff >690
+expect cutoff <750
+# pitch bend goes to the TM pad alone
+midi E0 00 60
+wait 100
+expect cutoff >690
+expect cutoff <750
+midi E0 00 40
+midi B0 01 00
+wait 200
+expect cutoff >480
+expect cutoff <540
+# NOTE to BR. LEV., in hundredths of full tracking: A5 is 1.75 octaves up, so half of that; TUNE counts
+turn K2 1
+expect val2 NOTE
+spin K4 40
+expect val4 +50%
+wait 300
+expect cutoff >880
+expect cutoff <980
+expect stale 0
+shot mod-track.png
+tap ENV
+expect title Pitch
+turn K1 -12
+wait 300
+expect cutoff >620
+expect cutoff <700
+turn K1 12
+tap ENV
+tap ENV
+expect title Mod
+spin K4 -40
+turn K2 -1
+expect val2 BITE
+# off again: the knob's own value
+midi B0 01 7F
+wait 100
+turn K2 -2
+expect val2 OFF
+wait 50
+expect cutoff >480
+expect cutoff <540
+midi B0 01 00
+# ALL: BITE to pitch, in semitones; kept from preset to preset
+turn K1 4
+expect val1 ALL1
+turn K2 2
+turn K3 4
+expect val3 PITCH
+spin K4 10
+expect val4 +2.0_st
+midi B0 01 7F
+wait 200
+expect pitch >8290
+expect pitch <8310
+expect stale 0
+shot mod-pitch.png
+turn PRESET -3
+expect preset 3
+expect par95 2
+expect par96 4
+expect par97 10
+expect par86 0
+expect edited 0
+expect pitch >8290
+expect pitch <8310
+turn K2 -2
+wait 100
+expect pitch >8090
+expect pitch <8110
+midi B0 01 00
+# NOTE: octaves from C4, up and down; breath
+turn K1 -3
+expect val1 2
+turn K2 3
+expect val2 NOTE
+turn K3 5
+expect val3 VOL.
+turn K3 -5
+spin K4 5
+expect val4 +5%
+wait 200
+shot mod-note.png
+turn K2 -2
+expect val2 BREATH
+turn K3 9
+expect val3 REV_MIX
+spin K4 15
+expect val4 +10_dB
+wait 100
+expect stale 0
+shot mod-breath.png
+turn K2 -1
+expect val2 OFF
+midi 80 51 40
+midi B0 02 00
+# slots are kept with a preset, in its code, and after a restart; an older code or project has them off
+turn PRESET 3
+turn K1 -6
+expect val1 1
+turn K2 2
+turn K3 8
+expect val3 DLY_MIX
+spin K4 -7
+expect val4 -3.5_dB
+code
+tap SAVE
+wait 100
+tap SAVE
+wait 300
+expect preset 65
+expect edited 0
+turn PRESET -1
+expect par86 0
+import
+expect par86 2
+expect par87 8
+expect par88 -7
+expect msg0 IMPORTED
+tap GLO
+tap GLO
+tap GLO
+tap GLO
+wait 1500
+expect title Share
+expect stale 0
+shot mod-share.png
+import EVI1AUJQAVVWTADGB4ZEBEIVKQGA22NUZC73GQAG6BJLMQAKNRDU2EJ4BIZDFSMRUFFFUAMQAO57
+expect par86 0
+expect par88 0
+turn PRESET 40
+expect preset 65
+expect par86 2
+wait 5000
+reboot
+wait 200
+expect preset 65
+expect par86 2
+expect par88 -7
+expect edited 0
+oldproject 9
+playing 9 5
+reboot
+wait 200
+expect preset 6
+expect par86 0
+expect par97 0
+# Controls (GLO, third page): each control's CC, for every preset; what arrives, named
+tap GLO
+tap GLO
+tap GLO
+expect title Controls
+expect knob1 BITE
+expect val1 CC1
+expect val2 CC4
+expect val3 OFF
+expect val4 OFF
+spin K3 1000
+expect val3 AT
+spin K3 -1000
+expect val3 OFF
+spin K4 22
+expect val4 CC21
+midi B0 15 40
+midi B0 04 20
+midi B0 01 7F
+wait 50
+expect stale 0
+shot mod-controls.png
+midi B0 01 00
+midi B0 04 00
+# AUX 2 (CC21) to pitch in slot 1, the bite moved to aftertouch in slot 2
+spin K1 127
+expect val1 AT
+midi B0 15 00
+tap ENV
+tap ENV
+tap ENV
+turn K1 -6
+turn K2 6
+expect val2 AUX_2
+turn K3 4
+spin K4 10
+turn K1 1
+turn K2 2
+expect val2 BITE
+turn K3 4
+spin K4 5
+midi B0 02 64
+midi 90 45 64
+wait 100
+expect pitch 6900
+midi B0 01 7F
+wait 100
+expect pitch 6900
+midi B0 15 7F
+wait 100
+expect pitch 7100
+midi D0 7F
+wait 100
+expect pitch 7200
+midi D0 00
+midi B0 15 00
+wait 100
+expect pitch 6900
+# the glide strip: CC5 turns portamento on by itself, with PORT's time at its full
+expect port 0
+midi B0 05 7F
+wait 20
+expect port 1
+midi 90 51 64
+wait 40
+expect pitch >6900
+expect pitch <8000
+shot mod-glide.png
+wait 1500
+expect pitch 8100
+midi B0 05 08
+midi 90 45 64
+wait 60
+expect pitch 6900
+midi B0 05 00
+wait 20
+expect port 0
+# once a switch has come (CC65), that decides
+midi B0 41 7F
+midi B0 41 00
+midi B0 05 7F
+wait 20
+expect port 0
+midi B0 41 7F
+wait 20
+expect port 1
+midi B0 41 00
+midi B0 05 00
+# a control on CC5 takes it from the glide
+tap GLO
+tap GLO
+tap GLO
+spin K3 6
+expect val3 CC5
+midi B0 05 7F
+wait 20
+expect port 0
+# BITE to PORT
+midi 80 51 40
+midi 80 45 40
+wait 5000
+reboot
+wait 200
+expect par100 5
+expect par98 128
+oldproject 10
+playing 10 5
+reboot
+wait 200
+expect preset 6
+expect par98 1
+expect par99 4
+expect par100 -1

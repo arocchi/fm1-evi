@@ -27,8 +27,10 @@ static const struct { const char *name; int k; } SET[] = {
     N(P_PORTON), N(P_BSRC), N(P_PSRC), N(P_MIDICH), N(P_OCTAVE), N(P_TMRET),
     N(P_RVTYPE), N(P_RVMIX), N(P_RVDECAY), N(P_RVTONE), N(P_RVPRE), N(P_RVSIZE), N(P_RVMOD), N(P_RVLOW),
     N(P_RVSHIM), N(P_DLMODE), N(P_DLMIX), N(P_DLTIME), N(P_DLFB), N(P_DLDUCK), N(P_RVBRTH), N(P_DRIVE), N(P_BRSLEW),
+    N(P_M1SRC), N(P_M1DST), N(P_M1AMT), N(P_M2SRC), N(P_M2DST), N(P_M2AMT), N(P_M3SRC), N(P_M3DST), N(P_M3AMT),
+    N(P_M4SRC), N(P_M4DST), N(P_M4AMT), N(P_MASRC), N(P_MADST), N(P_MAAMT), N(P_MBSRC), N(P_MBDST), N(P_MBAMT),
     N(EVI_CAL_KF), N(EVI_CAL_FMIN), N(EVI_CAL_FSVCA), N(EVI_CAL_VCALAW), N(EVI_CAL_REST), N(EVI_CAL_ASYM),
-    N(EVI_CAL_DBLWAVE), N(EVI_CAL_DBLRATE), N(EVI_CAL_DBLDEPTH), N(EVI_CAL_DBLTRACK),
+    N(EVI_CAL_DBLWAVE), N(EVI_CAL_DBLRATE), N(EVI_CAL_DBLDEPTH),
     {"P_KNEE", EVI_CAL_KNEE}, {"P_BRCURVE", EVI_CAL_BRCURVE}, {"P_BRSLEW", EVI_CAL_BRSLEW},
 };
 #undef N
@@ -90,6 +92,8 @@ int main(int argc, char **argv)
             }
             par[k] = (int16_t)atoi(eq + 1);
         }
+        for (k = 0; k < P_NPARAMS; k++)              /* (an amount's text needs its destination) */
+            wa_set(k, par[k]);
         if (w[0] == 63)
             printf("name     factory P%02d\n", (w[1] << 6 | w[2]) + 1);
         else

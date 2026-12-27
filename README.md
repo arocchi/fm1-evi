@@ -30,7 +30,7 @@ I added a few things that the Crumar didn't have:
 
 - 35 factory presets and 32 user presets
 - Delay and reverb
-- Rate, depth, LFO waveform and pitch tracking for DBL
+- Rate, depth and LFO waveform for DBL. The mod matrix can make the rate follow the note
 - Presets can be shared as a QR code
 
 ![Six screens: Synth, Wave, DBL settings, FX, Save and Share](docs/img/screens.png)
@@ -43,6 +43,12 @@ recordings. You can change these settings by pressing SEL. The screen shows whic
 ones I set by ear.
 
 If you own a Crumar EVI and want to help, please [open an issue](https://github.com/arocchi/fm1-evi/issues).
+
+## On a computer or a phone
+
+There are test versions of EVI as a VST3 plugin and an app for Windows, and as an Android app, on the
+[Releases page](https://github.com/arocchi/fm1-evi/releases). They have the same panel, sounds and mod matrix as the firmware.
+See [plugin/README.md](plugin/README.md).
 
 ## Installing
 
@@ -83,12 +89,43 @@ and you can pick another CC or aftertouch. Pitch bend works as the TM pad of the
 | Button | What it does |
 | --- | --- |
 | **HOME** | BR. LEV., RES., S.E.D. and waveform. Press again for volume and live wave |
-| **ENV** | Tuning and portamento. Press again for the TM pad |
+| **ENV** | Tuning and portamento. Press again for the TM pad, and again for the mod matrix |
 | **SEL** | Advanced settings, like the filter drive and the DBL rate and depth |
 | **FX** | Delay and reverb |
-| **GLO** | Breath curve. Press again for the MIDI setup, and again to share the preset as a QR code |
-| **PLAY** | Portamento on and off (or use CC65) |
+| **GLO** | Breath curve. Press again for the MIDI setup, the controls, and to share the preset as a QR code |
+| **PLAY** | Portamento on and off (or use CC65, or a glide strip on CC5) |
 | **SAVE** | Save the preset: pick a name with KNOB 1–4 and a slot with PRESETS, then press SAVE again |
+
+### Mod matrix
+
+The Mod page (press ENV three times) lets the bite sensor, a pedal, the breath or the note change other settings. It has six slots:
+1 to 4 are saved with the preset, and ALL1 and ALL2 work on every preset. Pick a slot with KNOB 1, then set:
+
+- **SOURCE**: BREATH, BITE, NOTE, PEDAL, AUX 1 or AUX 2. The screen shows the CC of each, like BITE (CC1). Pitch bend always goes to the TM pad.
+- **DEST**: BR. LEV., RES., S.E.D., DRIVE, pitch, VOL., DBL depth, DBL rate, delay mix, reverb mix or PORT.
+- **AMOUNT**: how far the setting moves at full bite or full breath. It can be negative. For NOTE, it is the change per octave,
+  starting from C4.
+
+NOTE changes nothing at C4: it adds above it and subtracts below. So set the knob while you play C4. NOTE is the pitch you hear, with OCTAVE, TUNE, portamento, pitch bend and other slots that move the pitch. To BR. LEV., +100% is full key tracking: the
+filter goes up an octave when the note does. To DBL rate, +100% doubles the rate every octave, as in Pastorius.
+
+Each input has its own colour. On the other pages, a knob that inputs are moving shows a pie: one slice per input, dark for how
+far it can go and bright for where it is now. The number shows the current value. If several inputs move the same knob, the
+number's colour changes from one to the next once a second, and stays longer on the ones that move it more.
+
+For example, BITE to BR. LEV. at +1.0 on Growly Old Sax stops high notes from dropping an octave while you bite.
+
+An EWI USB sends its bite as pitch bend. To use it here, set **Bite CC2** to modulation (CC1) in Akai's Aria software.
+
+BITE is on CC1, PEDAL on CC4, and AUX 1 and AUX 2 are off. To change that, press GLO three times to open Controls: it shows
+the MIDI messages coming in, and each knob picks a CC or aftertouch. This is the same for every preset.
+
+### Glide strip
+
+The glide strip of an EWI4000s or EWI5000 sends CC5. It turns portamento on while you touch it: the higher the value, the
+longer the portamento, up to the time set with PORT. If your controller also sends CC65, that turns it on and off instead.
+
+### Presets
 
 Factory presets are P01 to P35 and can't be overwritten. Yours are U01 to U32.
 

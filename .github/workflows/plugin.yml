@@ -4,8 +4,7 @@
 name: Plugin and Android app
 
 on:
-  push:
-    branches: [plugin]
+  pull_request:
   workflow_call:
     secrets:                          # the key every release of the app is signed with (plugin/README.md)
       ANDROID_KEYSTORE:
